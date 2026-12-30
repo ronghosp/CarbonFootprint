@@ -4,7 +4,7 @@
  * ไม่มีอีเมล รหัสชีต หรือค่าลับในไฟล์นี้: ค่าลับสร้างเองและเก็บใน Script Properties
  * ทุกคำสั่งตรวจ token และบทบาทจากชีต Users ใหม่ทุกครั้ง ไม่เชื่อบทบาทที่หน้าเว็บส่งมา
  */
-var VER = '0.2.1';
+var VER = '0.2.2';
 var TZ = 'Asia/Bangkok';
 
 /* ---------- โครงตาราง ---------- */
@@ -146,7 +146,7 @@ function checkSetting_(key, v) {
 }
 
 /* ---------- Login: Gmail + OTP ---------- */
-var OTP_MS = 5 * 60000, OTP_TRIES = 5, OTP_PER_HOUR = 5, OTP_PER_DAY = 10, SESSION_MAX_MS = 6 * 3600000, OTP_WAIT_MS = 2500;
+var OTP_MS = 5 * 60000, OTP_TRIES = 5, OTP_PER_HOUR = 5, OTP_PER_DAY = 10, SESSION_MAX_MS = 6 * 3600000, OTP_WAIT_MS = 1200;
 function mail_(v) { var e = String(v || '').trim().toLowerCase(); if (!/^[a-z0-9._%+\-]{1,64}@[a-z0-9.\-]{1,190}\.[a-z]{2,}$/.test(e)) throw E_('BAD', 'รูปแบบอีเมลไม่ถูกต้อง'); return e; }
 function userBy_(col, v) { v = String(v).toLowerCase(); return read_('Users').filter(function (u) { return String(u[col]).toLowerCase() === v; })[0] || null; }
 function code6_() { // เลขสุ่มจาก UUID (ตัวสุ่มที่ปลอดภัยของ Google) ตัดช่วงที่ทำให้เลขไม่สม่ำเสมอ
@@ -166,7 +166,7 @@ function otpSend_(p) {
   var t0 = Date.now(), e = mail_(p.email), q = Utilities.getUuid().replace(/-/g, ''), ref = q.slice(0, 4).toUpperCase(), same = { sent: true, ttl: OTP_MS / 60000, rid: q, ref: ref };
   try {
     var u = userBy_('Email', e);
-    if (u && String(u.Status) === 'ACTIVE') {
+    if (u && String(u.Status) === 'ACTIVE' && JSON.parse(cache_().get('R:' + hmac_('rate|' + e)) || '[]').filter(function (x) { return t0 - x < 3600000; }).length < OTP_PER_HOUR) {
       var code = withLock_(function () {
         var C = cache_(), kr = 'R:' + hmac_('rate|' + e), t = Date.now(), hist = JSON.parse(C.get(kr) || '[]').filter(function (x) { return t - x < 3600000; });
         if (hist.length >= OTP_PER_HOUR || !otpQuota_(e)) return null;
@@ -181,10 +181,10 @@ function otpSend_(p) {
   pad_(t0); return same;
 }
 function otpVerify_(p) {
-  var t0 = Date.now(), e = mail_(p.email), code = String(p.code || '').trim(), q = String(p.rid || ''), bad = 'รหัสไม่ถูกต้องหรือหมดอายุ ถ้าใส่ผิดครบ 5 ครั้ง ต้องขอรหัสใหม่';
+  var t0 = Date.now(), e = mail_(p.email), code = String(p.code || '').trim(), q = String(p.rid || ''), bad = 'รหัสไม่ถูกต้อง หมดอายุ หรือระบบไม่ว่าง ลองอีกครั้ง ถ้าใส่ผิดครบ 5 ครั้ง ต้องขอรหัสใหม่';
   if (!/^\d{6}$/.test(code) || !/^[0-9a-f]{32}$/.test(q)) throw E_('OTP', bad);
   var C = cache_(), k = 'O:' + hmac_('otp|' + e + '|' + q); if (!C.get(k)) { pad_(t0); throw E_('OTP', bad); } // ไม่มีรหัสค้างอยู่: ไม่ต้องเข้าคิว
-  var got = withLock_(function () { // นับจำนวนครั้งในคิวเดียวกัน กันการยิงเดารหัสพร้อมกันหลายคำขอ
+  var got = null; try { got = withLock_(function () { // นับจำนวนครั้งในคิวเดียวกัน กันการยิงเดารหัสพร้อมกันหลายคำขอ
     var o = JSON.parse(C.get(k) || 'null'), t = Date.now(), u;
     if (!o || t > o.exp) { if (o) C.remove(k); return null; }
     if (o.h !== hmac_('code|' + e + '|' + q + '|' + code)) {
@@ -196,9 +196,14 @@ function otpVerify_(p) {
     C.put('S:' + hmac_('ses|' + token), JSON.stringify({ u: u.UserID, v: Number(u.SessionVersion) || 0, i: t, l: t }), SESSION_MAX_MS / 1000);
     try { var x = copy_(u); x.LastLogin = nowIso_(); updates_('Users', [x]); } catch (z) { console.error('last login: ' + z.message); }
     logQuiet_(u, 'LOGIN'); return { token: token, me: meOut_(u) };
-  });
+  }); } catch (x) { if (x.code !== 'BUSY') throw x; } // คิวไม่ว่าง: รหัสยังไม่ถูกใช้ ลองใหม่ได้ และไม่บอกคนนอกว่าอีเมลนี้มีจริง
   if (!got) { pad_(t0); throw E_('OTP', bad); }
   return got;
+}
+/** เจ้าของสคริปต์กด Run เอง: ล้างโควตาขอรหัส เมื่อมีคนนอกแกล้งขอรหัสจนเจ้าตัวเข้าระบบไม่ได้ */
+function clearLoginLimit() {
+  withLock_(function () { props_().deleteProperty('OTP_DAY'); read_('Users').forEach(function (u) { cache_().remove('R:' + hmac_('rate|' + String(u.Email).toLowerCase())); }); });
+  console.log('ล้างแล้ว ขอรหัสใหม่ได้ทันที');
 }
 /** ประวัติการเข้าระบบ: เขียนไม่ได้ก็ไม่ทำให้เข้าระบบไม่ได้ · ต้องเรียกขณะถือคิว */
 function logQuiet_(u, action) { try { append_('AuditLogs', auditRows_(u, action, [{}])); } catch (e) { console.error('audit: ' + e.message); } }
@@ -274,10 +279,10 @@ function efMap_(set) {
   var m = {}; read_('EmissionFactors').forEach(function (e) { if (String(e.EFSet) === set) m[e.ItemID + '|' + e.Component] = Number(e.Value); });
   return function (id, c) { var v = m[id + '|' + c]; if (v === undefined || isNaN(v)) throw E_('EF', 'ไม่พบค่า EF ของ ' + id + ' (' + c + ') ในชุด ' + set); return v; };
 }
-function getter_(recs, na) {
+function getter_(recs, na, off) {
   var m = {}; recs.forEach(function (r) { m[r.Month + '|' + r.ItemID] = r; });
   return function (id, month) {
-    if (na[fyOf_(month) + '|' + id]) return { s: 'X' };
+    if (na[fyOf_(month) + '|' + id] || (off && off[id])) return { s: 'X' };
     var r = m[month + '|' + id]; if (!r || r.Status === ST.NONE) return null;
     if (r.NoActivity === 'TRUE') return { s: 'N' };
     return { s: 'V', v: r.Value === '' ? 0 : Number(r.Value), t: String(r.ValueText || '') };
@@ -310,7 +315,8 @@ function load_(p, u, S) {
   var yr = years.filter(function (y) { return Number(y.FiscalYear) === fy; })[0]; if (!yr) throw E_('BAD', 'ยังไม่มีปีงบประมาณนี้');
   var master = master_(), iy = read_('ItemYearStatus'), na = naMap_(iy), recs = records_().filter(function (r) { return r.FiscalYear === fy; }), by = {};
   recs.forEach(function (r) { by[r.Month + '|' + r.ItemID] = r; });
-  var months = fyMonths_(fy), set = String(yr.EFSet), ef = efMap_(set), get = getter_(recs, na), live = master.filter(function (i) { return truthy_(i.Active); }), names = {};
+  var months = fyMonths_(fy), set = String(yr.EFSet), ef = efMap_(set), off = {}, get = getter_(recs, na, off), live = master.filter(function (i) { return truthy_(i.Active); }), names = {};
+  master.forEach(function (i) { if (!truthy_(i.Active)) off[i.ItemID] = 1; });
   read_('Users').forEach(function (x) { names[x.UserID] = String(x.Name); }); // ส่งเฉพาะชื่อ ไม่ส่งอีเมล
   var open = months.filter(function (m) { return monthOpen_(m, S); });
   return {
@@ -425,8 +431,10 @@ function commit_(ops, logs, rid) {
       });
     });
   } catch (e) {
+    ops.forEach(function (x) { // คืนทีละแถว ลองซ้ำหนึ่งครั้ง แถวหนึ่งพลาดไม่ทำให้แถวอื่นค้าง
+      for (var n = 0; n < 2; n++) try { if (x.old) updates_(x.t, [x.old]); else if (x.o._r) sheet_(x.t).getRange(x.o._r, 1, 1, HEADS_[x.t].length).clearContent(); break; } catch (z) { console.error('rollback ' + x.t + ' แถว ' + (x.o._r || '') + ': ' + z.message); }
+    });
     try {
-      ops.forEach(function (x) { if (x.old) updates_(x.t, [x.old]); else if (x.o._r) sheet_(x.t).getRange(x.o._r, 1, 1, HEADS_[x.t].length).clearContent(); });
       append_('AuditLogs', auditRows_(null, 'ROLLBACK', ops.map(function (x) { return { FiscalYear: x.o.FiscalYear, Month: x.o.Month, ItemID: x.o.ItemID || x.o.FuelItem, VehicleID: x.o.VehicleID, Reason: 'บันทึกไม่สำเร็จ คืนค่าเดิม' }; }), rid)); SpreadsheetApp.flush();
     } catch (x) { console.error('rollback: ' + x.message); }
     throw e;
@@ -476,7 +484,7 @@ function fuelTotal_(cars, fuels, item, m) {
 function fuelSync_(u, cars, fuels, recBy, item, m, unit, why) {
   var fy = fyOf_(m), k = key_(fy, m, item), r = recBy[k], t = fuelTotal_(cars, fuels, item, m), live = r && r.Status !== ST.NONE, at = nowIso_();
   if (live && r.SourceType !== FUEL) return null; // เดือนที่บันทึกเป็นยอดรวมทั้ง รพ. คงไว้ ไม่กระจายรายคัน
-  if (live ? String(r.Value) === String(t.v) : t.v === '') return null;
+  if (live ? String(r.Value) === String(t.v) && !(t.odd && r.Status === ST.REC) : t.v === '') return null;
   if (r && r.Status === ST.OK) throw E_('LOCKED', 'ยอดน้ำมันเดือนนี้ตรวจสอบแล้ว ต้องให้ Admin ปลดล็อกก่อน');
   var o = r ? copy_(r) : { RecordID: k, FiscalYear: fy, CalendarYear: +m.slice(0, 4), Month: m, ItemID: item, Unit: unit, RecordedBy: u.UserID, RecordedAt: at, Revision: 0, Status: ST.NONE, Value: '' }, os = o.Status, ov = str_(o.Value);
   ['ValueText', 'NoActivityBy', 'NoActivityAt', 'SubmittedBy', 'SubmittedAt', 'VerifiedBy', 'VerifiedAt'].forEach(function (h) { o[h] = ''; });
@@ -490,9 +498,10 @@ function fuelSave_(p, u, S, rid) {
   return withLock_(function () {
     openYear_(fy);
     var cars = vehicles_(), fuels = fuels_(), car = {}, cur = {}, recBy = {}, unit = {}, seen = {}, odd = [], conflict = [], need = [], ops = [], logs = [], hit = {}, at = nowIso_(), out = [];
-    cars.forEach(function (c) { car[c.VehicleID] = c; }); var na = naMap_(read_('ItemYearStatus'), true); fuels.forEach(function (r) { cur[r.FuelID] = r; }); records_().forEach(function (r) { recBy[r.RecordID] = r; }); read_('ActivityMaster').forEach(function (i) { unit[i.ItemID] = i.Unit; });
+    cars.forEach(function (c) { car[c.VehicleID] = c; }); var na = naMap_(read_('ItemYearStatus'), true); fuels.forEach(function (r) { cur[r.FuelID] = r; }); records_().forEach(function (r) { recBy[r.RecordID] = r; }); var off = {}; read_('ActivityMaster').forEach(function (i) { unit[i.ItemID] = i.Unit; if (!truthy_(i.Active)) off[i.ItemID] = 1; });
     list.forEach(function (x) {
       var c = car[x.c]; if (!c || !serves_(c, m)) throw E_('BAD', 'ไม่พบรถหรือเครื่องที่ใช้งานในเดือนนี้'); if (seen[x.c]) throw E_('BAD', 'มีรายการซ้ำในคำขอ'); seen[x.c] = 1;
+      if (off[c.FuelItem]) throw E_('BAD', c.Name + ': Admin ปิดเชื้อเพลิงชนิดนี้ไว้');
       if (na[fy + '|' + c.FuelItem]) throw E_('BAD', c.Name + ': ปีนี้เสนอหรืออนุมัติไว้ว่าไม่ใช้เชื้อเพลิงชนิดนี้ ให้ Admin นำกลับมาใช้ก่อน');
       var nu = x.nu === true, v = nu ? 0 : x.v === null || x.v === undefined || x.v === '' ? '' : numIn_(x.v, c.Name), rm = text_(x.rm, 300), k = key_(fy, m, x.c), r = cur[k], old = r && r.Value !== '';
       if (old ? v !== '' && Number(r.Value) === v && (r.NoUse === 'TRUE') === nu && String(r.Remark || '') === rm : v === '') return; // ส่งซ้ำ: ไม่นับซ้ำ
@@ -535,13 +544,13 @@ function vehicleSave_(p, u, S, rid) {
     if (mine.some(function (r) { return !serves_(o, r.Month); })) throw E_('BAD', 'มีข้อมูลน้ำมันอยู่นอกช่วงเดือนที่ใช้งาน');
     recs.forEach(function (r) {
       recBy[r.RecordID] = r;
-      if (r.ItemID === f && r.SourceType === FUEL && r.Status !== ST.NONE && serves_(o, r.Month) && (!old || !serves_(old, r.Month)) ) throw E_('BAD', 'ยอดน้ำมันเดือน ' + r.Month.slice(5) + '/' + (+r.Month.slice(0, 4) + 543) + ' รวมครบแล้ว ให้เลือกเดือนเริ่มหลังจากนั้น');
+      if (r.ItemID === f && r.SourceType === FUEL && r.Status !== ST.NONE && serves_(o, r.Month) && (!old || old.FuelItem !== f || !serves_(old, r.Month))) throw E_('BAD', 'ยอดน้ำมันเดือน ' + r.Month.slice(5) + '/' + (+r.Month.slice(0, 4) + 543) + ' รวมครบแล้ว ให้เลือกเดือนเริ่มหลังจากนั้น');
     });
-    read_('ActivityMaster').forEach(function (i) { unit[i.ItemID] = i.Unit; });
+    read_('ActivityMaster').forEach(function (i) { unit[i.ItemID] = i.Unit; if (i.ItemID === f && !truthy_(i.Active)) throw E_('BAD', 'Admin ปิดเชื้อเพลิงชนิดนี้ไว้ ให้เปิดในหน้าตั้งค่าก่อน'); });
     var na = naMap_(read_('ItemYearStatus'), true); Object.keys(na).forEach(function (k) { var a = k.split('|'); if (a[1] === f && fyMonths_(+a[0]).some(function (m) { return serves_(o, m); })) throw E_('BAD', 'ปีงบ ' + a[0] + ' เสนอหรืออนุมัติไว้ว่าไม่ใช้เชื้อเพลิงชนิดนี้ ให้ Admin นำกลับมาใช้ก่อน'); });
     var next = cars.filter(function (c) { return !old || c.VehicleID !== old.VehicleID; }).concat([o]), ops = [{ t: 'Vehicles', o: o, old: old }], d = function (c) { return c ? [c.Name, c.Plate, c.FuelItem, c.StartMonth, c.EndMonth].join(' / ') : ''; };
-    var logs = [{ Action: old ? 'VEHICLE_UPDATE' : 'VEHICLE_CREATE', ItemID: f, VehicleID: o.VehicleID, OldValue: d(old), NewValue: d(o) }], months = {}; fuels.forEach(function (r) { if (r.FuelItem === f) months[r.Month] = 1; });
-    Object.keys(months).forEach(function (m) { var z = fuelSync_(u, next, fuels, recBy, f, m, unit[f], 'เปลี่ยนรายการรถ'); if (z) { openYear_(fyOf_(m)); ops.push(z.op); logs.push(z.log); } }); // เลิกใช้คันที่ค้าง → เดือนนั้นอาจครบ
+    var logs = [{ Action: old ? 'VEHICLE_UPDATE' : 'VEHICLE_CREATE', ItemID: f, VehicleID: o.VehicleID, OldValue: d(old), NewValue: d(o) }], months = {}; fuels.forEach(function (r) { if (r.FuelItem === f || (old && r.FuelItem === old.FuelItem)) months[r.FuelItem + '|' + r.Month] = 1; });
+    Object.keys(months).forEach(function (k) { var a = k.split('|'), z = fuelSync_(u, next, fuels, recBy, a[0], a[1], unit[a[0]], 'เปลี่ยนรายการรถ'); if (z) { openYear_(fyOf_(a[1])); ops.push(z.op); logs.push(z.log); } }); // เลิกใช้คันที่ค้าง → เดือนนั้นอาจครบ
     commit_(ops, auditRows_(u, 'VEHICLE_UPDATE', logs, rid), rid); return o.VehicleID;
   });
   return { id: id };
@@ -665,6 +674,8 @@ function health_() {
   });
   var cars = vehicles_(), fuels = fuels_(), dup = {}; fuels.forEach(function (r) { if (dup[r.FuelID]) bad.push('น้ำมัน แถว ' + r._r + ': ข้อมูลซ้ำ'); dup[r.FuelID] = 1; });
   records_().forEach(function (r) { if (r.SourceType === FUEL && r.Status !== ST.NONE && String(fuelTotal_(cars, fuels, r.ItemID, r.Month).v) !== String(r.Value)) bad.push('แถว ' + r._r + ': ยอดน้ำมันไม่เท่ากับผลรวมรายคัน'); });
+  var got = {}, seenF = {}; records_().forEach(function (r) { if (r.Status !== ST.NONE) got[r.Month + '|' + r.ItemID] = 1; });
+  fuels.forEach(function (r) { var k = r.Month + '|' + r.FuelItem; if (seenF[k] || got[k]) return; seenF[k] = 1; if (fuelTotal_(cars, fuels, r.FuelItem, r.Month).v !== '') bad.push('น้ำมัน ' + k + ': กรอกครบทุกคันแล้ว แต่ไม่มียอดรวมใน Scope 1'); });
   var na = naMap_(read_('ItemYearStatus')); records_().forEach(function (r) { if (r.Status !== ST.NONE && Number(r.Value) > 0 && na[r.FiscalYear + '|' + r.ItemID]) bad.push('แถว ' + r._r + ': มีข้อมูล แต่ปีนี้อนุมัติว่าไม่เกี่ยวข้อง ยอดจึงไม่ถูกนับ'); });
   return { bad: bad.slice(0, 100), n: bad.length };
 }
