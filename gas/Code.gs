@@ -4,7 +4,7 @@
  * ไม่มีอีเมล รหัสชีต หรือค่าลับในไฟล์นี้: ค่าลับสร้างเองและเก็บใน Script Properties
  * ทุกคำสั่งตรวจ token และบทบาทจากชีต Users ใหม่ทุกครั้ง ไม่เชื่อบทบาทที่หน้าเว็บส่งมา
  */
-var VER = '0.2.3';
+var VER = '0.2.4';
 var TZ = 'Asia/Bangkok';
 
 /* ---------- โครงตาราง ---------- */
@@ -12,6 +12,7 @@ var REC_HEAD_ = ['RecordID', 'FiscalYear', 'CalendarYear', 'Month', 'ItemID', 'V
   'RecordedBy', 'RecordedAt', 'UpdatedBy', 'UpdatedAt', 'SubmittedBy', 'SubmittedAt', 'VerifiedBy', 'VerifiedAt', 'UnlockedBy', 'UnlockReason', 'Remark', 'SourceType', 'SourceRef', 'Revision'];
 var HEADS_ = {
   Users: ['UserID', 'Email', 'Name', 'Role', 'Status', 'SessionVersion', 'CreatedAt', 'CreatedBy', 'LastLogin'],
+  Devices: ['DeviceHash', 'UserID', 'UserVersion', 'PinHash', 'PinSalt', 'Fails', 'State', 'CreatedAt', 'ExpiresAt', 'LastUsed'],
   ActivityMaster: MASTER_HEAD_,
   ItemYearStatus: ['Key', 'FiscalYear', 'ItemID', 'State', 'Reason', 'ProposedBy', 'ProposedAt', 'DecidedBy', 'DecidedAt', 'DecisionNote'],
   MonthlyRecords: REC_HEAD_,
@@ -28,7 +29,7 @@ var HEADS_ = {
   Settings: ['Key', 'Value', 'Type', 'Description', 'UpdatedBy', 'UpdatedAt']
 };
 /** คอลัมน์ตัวเลข: คอลัมน์อื่นตั้งเป็นข้อความทั้งหมด กัน Google Sheets แปลง "2026-12" เป็นวันที่ */
-var NUM_COLS_ = { FiscalYear: 1, CalendarYear: 1, Value: 1, Revision: 1, PhotoRev: 1, SessionVersion: 1, SortOrder: 1, MissingCount: 1, RowsRead: 1, Imported: 1, Flagged: 1, Skipped: 1 };
+var NUM_COLS_ = { FiscalYear: 1, CalendarYear: 1, Value: 1, Revision: 1, PhotoRev: 1, SessionVersion: 1, UserVersion: 1, Fails: 1, SortOrder: 1, MissingCount: 1, RowsRead: 1, Imported: 1, Flagged: 1, Skipped: 1 };
 var TEXT_VALUE_SHEETS_ = { Settings: 1 };
 
 var ST = { NONE: 'NOT_RECORDED', REC: 'RECORDED', NA: 'NO_ACTIVITY', PEND: 'PENDING_REVIEW', OK: 'VERIFIED' };
@@ -49,7 +50,8 @@ var SETTINGS_ = [
 
 /* ---------- เครื่องมือพื้นฐาน ---------- */
 function E_(code, msg, extra) { var e = new Error(msg); e.code = code; e.extra = extra; return e; }
-function nowIso_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd'T'HH:mm:ss") + '+07:00'; }
+function iso_(ms) { return Utilities.formatDate(new Date(ms), TZ, "yyyy-MM-dd'T'HH:mm:ss") + '+07:00'; }
+function nowIso_() { return iso_(Date.now()); }
 function thisMonth_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM'); }
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function ss_() { return SpreadsheetApp.getActive(); }
@@ -185,7 +187,7 @@ function otpQuota_(e) {
 }
 /** รหัสผูกกับคำขอ (rid): คนนอกที่รู้อีเมลเดารหัสหรือทำให้รหัสของเจ้าตัวเสียไม่ได้ · ตอบเหมือนกันทุกกรณี */
 function otpSend_(p) {
-  var t0 = Date.now(), e = mail_(p.email), q = Utilities.getUuid().replace(/-/g, ''), ref = q.slice(0, 4).toUpperCase(), same = { sent: true, ttl: OTP_MS / 60000, rid: q, ref: ref };
+  var t0 = Date.now(), e = mail_(p.email), q = Utilities.getUuid().replace(/-/g, ''), ref = q.slice(0, 4).toUpperCase(), same = { sent: true, ttl: OTP_MS / 60000, rid: q, ref: ref, pin: DEV_DAYS };
   try {
     var u = userBy_('Email', e);
     if (u && String(u.Status) === 'ACTIVE' && JSON.parse(cache_().get('R:' + hmac_('rate|' + e)) || '[]').filter(function (x) { return t0 - x < 3600000; }).length < OTP_PER_HOUR) {
@@ -214,13 +216,77 @@ function otpVerify_(p) {
       u = userBy_('Email', e); logQuiet_(u, o.n >= OTP_TRIES ? 'OTP_LOCK' : 'OTP_BAD'); return null;
     }
     C.remove(k); u = userBy_('Email', e); if (!u || String(u.Status) !== 'ACTIVE') return null;
-    var token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
-    C.put('S:' + hmac_('ses|' + token), JSON.stringify({ u: u.UserID, v: Number(u.SessionVersion) || 0, i: t, l: t }), SESSION_MAX_MS / 1000);
-    try { var x = copy_(u); x.LastLogin = nowIso_(); updates_('Users', [x]); } catch (z) { console.error('last login: ' + z.message); }
-    logQuiet_(u, 'LOGIN'); return { token: token, me: meOut_(u) };
+    return newSession_(u, 'otp', 'LOGIN');
   }); } catch (x) { if (x.code !== 'BUSY') throw x; } // คิวไม่ว่าง: รหัสยังไม่ถูกใช้ ลองใหม่ได้ และไม่บอกคนนอกว่าอีเมลนี้มีจริง
   if (!got) { pad_(t0); throw E_('OTP', bad); }
   return got;
+}
+/** เปิด session ใหม่ · how = เข้าด้วยอะไร (otp/pin) · ต้องเรียกขณะถือคิว */
+function newSession_(u, how, action) {
+  var token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''), t = Date.now();
+  cache_().put('S:' + hmac_('ses|' + token), JSON.stringify({ u: u.UserID, v: Number(u.SessionVersion) || 0, i: t, l: t, m: how }), SESSION_MAX_MS / 1000);
+  try { var x = copy_(u); x.LastLogin = nowIso_(); updates_('Users', [x]); } catch (z) { console.error('last login: ' + z.message); }
+  logQuiet_(u, action); return { token: token, me: meOut_(u) };
+}
+
+/* ---------- จำเครื่อง 30 วันด้วย PIN ----------
+ * เครื่องถือ token สุ่มของตัวเอง ชีต Devices เก็บเฉพาะค่าแฮชของ token และ PIN (ผสมค่าลับใน Script Properties)
+ * PIN ผูกกับเครื่องเดียว: รู้ PIN อย่างเดียวเข้าจากเครื่องอื่นไม่ได้ และคนนอกทำให้ PIN ของเจ้าตัวล็อกไม่ได้
+ * ใช้ไม่ได้ทันทีเมื่อ: ครบ 30 วันนับจากวันที่ใส่รหัสทางอีเมล, ผิดครบ 5 ครั้ง, ปิดบัญชี/เปลี่ยนบทบาท/สั่งให้ทุกเครื่องเข้าใหม่ (SessionVersion เปลี่ยน) */
+var DEV_DAYS = 30, DEV_PER_USER = 5, PIN_TRIES = 5, PIN_SET_MS = 10 * 60000;
+function devHash_(tk) { return hmac_('dev|' + tk); }
+function pinHash_(tk, pin, salt) { return hmac_('pin|' + tk + '|' + salt + '|' + pin); }
+function devUser_(d, users) { // คืนผู้ใช้ของเครื่องนี้ ถ้าเครื่องยังใช้ได้
+  if (String(d.State) !== 'ACTIVE' || !(Date.parse(String(d.ExpiresAt)) > Date.now())) return null;
+  var u = users.filter(function (x) { return x.UserID === d.UserID; })[0];
+  return u && String(u.Status) === 'ACTIVE' && ROLES_[u.Role] && (Number(u.SessionVersion) || 0) === Number(d.UserVersion) ? u : null;
+}
+function devices_() { return ss_().getSheetByName('Devices') ? read_('Devices') : []; }
+function devFind_(tk) { var h = devHash_(tk); return devices_().filter(function (d) { return d.DeviceHash === h; })[0] || null; }
+/** เขียนให้ถึงชีตก่อนทำต่อ: ถ้าเขียนจำนวนครั้งที่ผิดไม่ได้ ต้องไม่ตอบต่อ */
+function devPut_(o) { updates_('Devices', [o]); SpreadsheetApp.flush(); }
+/** ปิดเครื่อง: ล้างค่าแฮชของ PIN และเก็บแถวไว้ใช้ซ้ำ */
+function devOff_(d) { var o = copy_(d); o.State = 'OFF'; o.PinHash = ''; o.PinSalt = ''; devPut_(o); }
+function pin_(v) {
+  var s = String(v === undefined || v === null ? '' : v); if (!/^\d{6}$/.test(s)) throw E_('PIN', 'PIN ต้องเป็นตัวเลข 6 หลัก'); return s;
+}
+/** ตั้ง PIN จำเครื่อง: ทำได้เฉพาะภายใน 10 นาทีหลังใส่รหัสทางอีเมล คนที่มาเจอหน้าจอเปิดค้างจึงตั้งเองไม่ได้ */
+function devAdd_(p, u) {
+  var pin = pin_(p.pin), o = JSON.parse(cache_().get('S:' + hmac_('ses|' + p.t)) || 'null');
+  if (/^(\d)\1{5}$/.test(pin) || '01234567890'.indexOf(pin) >= 0 || '09876543210'.indexOf(pin) >= 0) throw E_('PIN', 'PIN นี้เดาง่าย เลือกเลขอื่น');
+  if (!o || o.m !== 'otp' || Date.now() - o.i > PIN_SET_MS) throw E_('PINTIME', 'เลยเวลาตั้ง PIN แล้ว ออกจากระบบแล้วเข้าใหม่ด้วยรหัสทางอีเมล');
+  var tk = String(p.dev || ''), old = String(p.old || ''), hex = /^[0-9a-f]{64}$/; if (!hex.test(tk)) throw E_('BAD', 'คำขอไม่ถูกต้อง'); // เบราว์เซอร์สุ่ม token เอง ส่งซ้ำเมื่อเน็ตหลุดจึงไม่เกิดเครื่องซ้ำ
+  return withLock_(function () {
+    ensureSheet_('Devices'); var users = read_('Users'), now = Date.now(), all = read_('Devices'), salt = Utilities.getUuid();
+    var same = all.filter(function (d) { return d.DeviceHash === devHash_(tk); })[0]; if (same && same.UserID !== u.UserID) throw E_('BAD', 'คำขอไม่ถูกต้อง');
+    all.forEach(function (d) { if ((d === same || (hex.test(old) && d.DeviceHash === devHash_(old))) && String(d.State) !== 'OFF') { devOff_(d); d.State = 'OFF'; } }); // เครื่องเดิมตั้งใหม่: ของเก่าใช้ไม่ได้
+    var mine = all.filter(function (d) { return d.UserID === u.UserID && devUser_(d, users); }).sort(function (a, b) { return Date.parse(b.CreatedAt) - Date.parse(a.CreatedAt); });
+    mine.slice(DEV_PER_USER - 1).forEach(function (d) { devOff_(d); d.State = 'OFF'; }); // เกิน 5 เครื่อง: ปิดเครื่องเก่าสุด
+    var row = { DeviceHash: devHash_(tk), UserID: u.UserID, UserVersion: Number(u.SessionVersion) || 0, PinHash: pinHash_(tk, pin, salt), PinSalt: salt, Fails: 0, State: 'ACTIVE', CreatedAt: iso_(now), ExpiresAt: iso_(o.i + DEV_DAYS * 86400000), LastUsed: '' };
+    var free = same || all.filter(function (d) { return !devUser_(d, users); })[0];
+    if (free) { row._r = free._r; devPut_(row); } else { append_('Devices', [row]); SpreadsheetApp.flush(); }
+    logQuiet_(u, 'DEV_ADD'); return { exp: row.ExpiresAt, days: DEV_DAYS };
+  });
+}
+function pinLogin_(p) {
+  var t0 = Date.now(), tk = String(p.dev || ''), none = 'เครื่องนี้ไม่ได้จำไว้แล้ว เข้าด้วยรหัสทางอีเมล แล้วตั้ง PIN ใหม่'; if (!/^[0-9a-f]{64}$/.test(tk)) throw E_('NODEV', none);
+  var pin = pin_(p.pin); if (!devFind_(tk)) { pad_(t0); throw E_('NODEV', none); }
+  var r = withLock_(function () { // นับจำนวนครั้งในคิวเดียวกัน กันการยิงเดา PIN พร้อมกันหลายคำขอ
+    var d = devFind_(tk), u = d && devUser_(d, read_('Users')); if (!u) { if (d && String(d.State) !== 'OFF') devOff_(d); return { c: 'NODEV', m: none }; }
+    var n = Number(d.Fails) || 0, o;
+    if (n >= PIN_TRIES || pinHash_(tk, pin, d.PinSalt) !== d.PinHash) {
+      n++; if (n >= PIN_TRIES) { devOff_(d); logQuiet_(u, 'PIN_LOCK'); return { c: 'NODEV', m: 'ใส่ PIN ผิดครบ ' + PIN_TRIES + ' ครั้ง เข้าด้วยรหัสทางอีเมล แล้วตั้ง PIN ใหม่' }; }
+      o = copy_(d); o.Fails = n; devPut_(o); logQuiet_(u, 'PIN_BAD'); return { c: 'PIN', m: 'PIN ไม่ถูกต้อง เหลืออีก ' + (PIN_TRIES - n) + ' ครั้ง' };
+    }
+    o = copy_(d); o.Fails = 0; o.LastUsed = nowIso_(); devPut_(o); return newSession_(u, 'pin', 'LOGIN_PIN');
+  });
+  if (r.c) throw E_(r.c, r.m); return r;
+}
+/** เลิกจำเครื่องนี้: ต้องมี token ของเครื่องนั้นเอง · ตอบเหมือนกันทุกกรณี */
+function devForget_(p) {
+  var tk = String(p.dev || ''), d = /^[0-9a-f]{64}$/.test(tk) ? devFind_(tk) : null;
+  if (d && String(d.State) !== 'OFF') withLock_(function () { var x = devFind_(tk); if (!x || String(x.State) === 'OFF') return; devOff_(x); logQuiet_(userBy_('UserID', x.UserID), 'DEV_FORGET'); });
+  return {};
 }
 /** เจ้าของสคริปต์กด Run เอง: ล้างโควตาขอรหัส เมื่อมีคนนอกแกล้งขอรหัสจนเจ้าตัวเข้าระบบไม่ได้ */
 function clearLoginLimit() {
@@ -246,7 +312,8 @@ var ROLES_ = { ADMIN: 1, ENV: 1, VIEWER: 1 };
 /* ---------- ประตูเดียวของทุกคำสั่ง ---------- */
 var A_ = ['ADMIN'], AE_ = ['ADMIN', 'ENV'], ALL_ = ['ADMIN', 'ENV', 'VIEWER'];
 var ROUTES_ = {
-  otpSend: { open: true, fn: otpSend_ }, otpVerify: { open: true, fn: otpVerify_ },
+  otpSend: { open: true, fn: otpSend_ }, otpVerify: { open: true, fn: otpVerify_ }, pinLogin: { open: true, fn: pinLogin_ }, devForget: { open: true, fn: devForget_ },
+  devAdd: { roles: ALL_, fn: devAdd_ },
   logout: { roles: ALL_, fn: logout_ }, load: { roles: ALL_, fn: load_ },
   save: { roles: AE_, fn: save_ }, submit: { roles: AE_, fn: submit_ }, naPropose: { roles: AE_, fn: naPropose_ },
   fuelSave: { roles: AE_, fn: fuelSave_ }, vehicleSave: { roles: AE_, fn: vehicleSave_ }, photoSave: { roles: AE_, fn: photoSave_ }, photos: { roles: ALL_, fn: photos_ },
@@ -342,7 +409,7 @@ function load_(p, u, S) {
   read_('Users').forEach(function (x) { names[x.UserID] = String(x.Name); }); // ส่งเฉพาะชื่อ ไม่ส่งอีเมล
   var open = months.filter(function (m) { return monthOpen_(m, S); });
   return {
-    me: meOut_(u), now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
+    me: meOut_(u), pin: DEV_DAYS, now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
     months: months.map(function (m) { var c = completeness_(master, by, na, fy, m, S); c.m = m; c.open = monthOpen_(m, S); c.due = dueDate_(m, S); return c; }),
     items: master.map(function (i) { return { id: i.ItemID, sc: String(i.Scope), cat: i.Category, nm: i.ItemName, un: i.Unit, ty: i.InputType, rq: truthy_(i.Required), ac: truthy_(i.Active), rule: i.RuleType, ow: i.OwnerUnit, au: i.AutoSource, ds: i.Description, sh: i.SourceSheet, cell: i.SourceCell, sug: truthy_(i.SuggestNA) }; }),
     types: animalTypes_(set), iy: iy.filter(function (r) { return Number(r.FiscalYear) === fy; }).map(function (r) { return { i: r.ItemID, st: r.State, why: String(r.Reason), pb: r.ProposedBy, db: r.DecidedBy, note: String(r.DecisionNote || '') }; }),
@@ -656,9 +723,9 @@ function userSave_(p, u, S, rid) {
     if (all.some(function (y) { return String(y.Email).toLowerCase() === e && (!old || y.UserID !== old.UserID); })) throw E_('BAD', 'มีอีเมลนี้แล้ว');
     if (old && old.Role === 'ADMIN' && old.Status === 'ACTIVE' && (role !== 'ADMIN' || st !== 'ACTIVE') && all.filter(function (y) { return y.Role === 'ADMIN' && y.Status === 'ACTIVE'; }).length < 2) throw E_('BAD', 'ต้องมี Admin ที่ใช้งานได้อย่างน้อย 1 คน');
     var o = old ? copy_(old) : { UserID: 'U' + Utilities.getUuid().slice(0, 8), SessionVersion: 0, CreatedAt: nowIso_(), CreatedBy: u.UserID, LastLogin: '' }, d = function (y) { return [y.Name, y.Role, y.Status].join(' / '); };
-    if (old && (old.Role !== role || old.Status !== st)) o.SessionVersion = (Number(old.SessionVersion) || 0) + 1; // บังคับเข้าระบบใหม่ทุกเครื่อง
+    if (old && (old.Role !== role || old.Status !== st || x.kick === true)) o.SessionVersion = (Number(old.SessionVersion) || 0) + 1; // บังคับเข้าระบบใหม่ทุกเครื่อง เครื่องที่จำไว้ก็ใช้ไม่ได้
     o.Email = e; o.Name = name; o.Role = role; o.Status = st;
-    commit_([{ t: 'Users', o: o, old: old }], auditRows_(u, old ? 'USER_UPDATE' : 'USER_CREATE', [{ OldValue: old ? d(old) : '', NewValue: d(o), Reason: o.UserID }], rid), rid);
+    commit_([{ t: 'Users', o: o, old: old }], auditRows_(u, old ? 'USER_UPDATE' : 'USER_CREATE', [{ OldValue: old ? d(old) : '', NewValue: d(o), Reason: o.UserID + (old && x.kick === true ? ' ให้ทุกเครื่องเข้าใหม่' : '') }], rid), rid);
   });
   return users_();
 }
@@ -703,17 +770,19 @@ function health_() {
 }
 
 /* ---------- ติดตั้ง: รันซ้ำได้ ไม่ทับข้อมูลเดิม ---------- */
+/** สร้างตารางที่ยังไม่มี ไม่แตะตารางที่มีข้อมูลแล้ว · ต้องเรียกขณะถือคิว */
+function ensureSheet_(n) {
+  var s = ss_().getSheetByName(n), H = HEADS_[n]; if (!s) s = ss_().insertSheet(n);
+  if (s.getMaxColumns() < H.length) s.insertColumnsAfter(s.getMaxColumns(), H.length - s.getMaxColumns());
+  if (s.getLastRow() === 0) {
+    var f = fmtRow_(n); H.forEach(function (h, j) { s.getRange(1, j + 1, s.getMaxRows(), 1).setNumberFormat(f[j]); });
+    s.getRange(1, 1, 1, H.length).setNumberFormat('@').setValues([H]).setFontWeight('bold').setBackground('#DCFCE7'); s.setFrozenRows(1); SpreadsheetApp.flush();
+  }
+}
 function setup() {
   if (!props_().getProperty('PEPPER')) props_().setProperty('PEPPER', Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid());
   withLock_(function () {
-    Object.keys(HEADS_).forEach(function (n) {
-      var s = ss_().getSheetByName(n), H = HEADS_[n]; if (!s) s = ss_().insertSheet(n);
-      if (s.getMaxColumns() < H.length) s.insertColumnsAfter(s.getMaxColumns(), H.length - s.getMaxColumns());
-      if (s.getLastRow() === 0) {
-        var f = fmtRow_(n); H.forEach(function (h, j) { s.getRange(1, j + 1, s.getMaxRows(), 1).setNumberFormat(f[j]); });
-        s.getRange(1, 1, 1, H.length).setNumberFormat('@').setValues([H]).setFontWeight('bold').setBackground('#DCFCE7'); s.setFrozenRows(1);
-      }
-    });
+    Object.keys(HEADS_).forEach(ensureSheet_);
     SpreadsheetApp.flush();
     seed_('ActivityMaster', MASTER_HEAD_, MASTER_ROWS_); seed_('EmissionFactors', EF_HEAD_, EF_ROWS_);
     seed_('Settings', ['Key', 'Value', 'Type', 'Description'], SETTINGS_.map(function (s) { return s.slice(0, 4); }));

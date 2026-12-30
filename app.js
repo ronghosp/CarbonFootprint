@@ -2,7 +2,7 @@
  * หน้าเว็บมีไว้แสดงผลและกรอกเท่านั้น: สิทธิ์ สถานะ และการคำนวณทั้งหมดตัดสินที่หลังบ้าน */
 (function () {
 'use strict';
-var WEB = '0.2.3';
+var WEB = '0.2.4';
 var $ = function (id) { return document.getElementById(id); };
 var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 var MONL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -10,10 +10,10 @@ var ROLE = { ADMIN: 'Admin', ENV: 'เจ้าหน้าที่ ENV', VIEWE
 var STX = { NOT_RECORDED: ['ยังไม่บันทึก', 't-none'], RECORDED: ['บันทึกแล้ว', 't-rec'], NO_ACTIVITY: ['ไม่มีกิจกรรม', 't-na'], PENDING_REVIEW: ['รอตรวจสอบ', 't-pend'], VERIFIED: ['ตรวจสอบแล้ว', 't-ok'] };
 var TABS = [['1', 'Scope 1'], ['2', 'Scope 2'], ['3', 'Scope 3'], ['Reduction', 'กิจกรรมลดโลกร้อน'], ['Removal', 'การดูดกลับ']];
 var FNAME = { 'S1-DIESEL-MB': 'ดีเซล', 'S1-BENZ-MB': 'เบนซิน / แก๊สโซฮอล', 'S1-CNG': 'CNG', 'S1-DIESEL-ST': 'ดีเซล', 'S1-BENZ-ST': 'เบนซิน' };
-var ACT = { CREATE: 'บันทึกใหม่', UPDATE: 'แก้ไข', SUBMIT: 'ส่งตรวจ', VERIFY: 'ตรวจแล้ว', UNLOCK: 'ปลดล็อก', NA_PROPOSE: 'เสนอไม่เกี่ยวข้อง', NA_DECIDE: 'พิจารณารายการ', LOGIN: 'เข้าระบบ', OTP_LOCK: 'ใส่รหัสผิดครบ', OTP_BAD: 'ใส่รหัสผิด', LOGOUT: 'ออกจากระบบ', VEHICLE_VOID: 'เอาการ์ดออก', DENIED: 'ถูกปฏิเสธสิทธิ์', FUEL_CREATE: 'บันทึกน้ำมัน', FUEL_UPDATE: 'แก้น้ำมัน', FUEL_SUM: 'รวมยอดน้ำมัน', VEHICLE_CREATE: 'เพิ่มรถ/เครื่อง', VEHICLE_UPDATE: 'แก้การ์ดรถ', PHOTO_SAVE: 'ใส่รูป', PHOTO_REMOVE: 'เอารูปออก', USER_CREATE: 'เพิ่มผู้ใช้', USER_UPDATE: 'แก้ผู้ใช้', ITEM_UPDATE: 'แก้รายการ', SETTING: 'ตั้งค่า', YEAR_ADD: 'เปิดปีงบ', ROLLBACK: 'คืนค่าเดิม' };
+var ACT = { CREATE: 'บันทึกใหม่', UPDATE: 'แก้ไข', SUBMIT: 'ส่งตรวจ', VERIFY: 'ตรวจแล้ว', UNLOCK: 'ปลดล็อก', NA_PROPOSE: 'เสนอไม่เกี่ยวข้อง', NA_DECIDE: 'พิจารณารายการ', LOGIN: 'เข้าระบบด้วยรหัสเมล', LOGIN_PIN: 'เข้าระบบด้วย PIN', PIN_BAD: 'ใส่ PIN ผิด', PIN_LOCK: 'ใส่ PIN ผิดครบ', DEV_ADD: 'ตั้ง PIN จำเครื่อง', DEV_FORGET: 'เลิกจำเครื่อง', OTP_LOCK: 'ใส่รหัสผิดครบ', OTP_BAD: 'ใส่รหัสผิด', LOGOUT: 'ออกจากระบบ', VEHICLE_VOID: 'เอาการ์ดออก', DENIED: 'ถูกปฏิเสธสิทธิ์', FUEL_CREATE: 'บันทึกน้ำมัน', FUEL_UPDATE: 'แก้น้ำมัน', FUEL_SUM: 'รวมยอดน้ำมัน', VEHICLE_CREATE: 'เพิ่มรถ/เครื่อง', VEHICLE_UPDATE: 'แก้การ์ดรถ', PHOTO_SAVE: 'ใส่รูป', PHOTO_REMOVE: 'เอารูปออก', USER_CREATE: 'เพิ่มผู้ใช้', USER_UPDATE: 'แก้ผู้ใช้', ITEM_UPDATE: 'แก้รายการ', SETTING: 'ตั้งค่า', YEAR_ADD: 'เปิดปีงบ', ROLLBACK: 'คืนค่าเดิม' };
 
 var token = null, D = null, page = 'home', month = null, tab = '1', onlyMissing = false, focusItem = null, busy = 0, seq = 0;
-var draft = {}, fdraft = {}, photos = {}, aux = {}, email = '', step = 1, otp = {}, sel = {}, menu = false;
+var draft = {}, fdraft = {}, photos = {}, aux = {}, email = '', step = 1, otp = {}, keep = true, lastMe = '', failed = false, sel = {}, menu = false;
 
 /* ---------- เครื่องมือ ---------- */
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -30,6 +30,15 @@ function toNum(s) { s = String(s).trim().replace(/[๐-๙]/g, function (c) { re
 function can(r) { return D && r.indexOf(D.me.role) >= 0; }
 function editor() { return can(['ADMIN', 'ENV']); }
 
+/* ---------- เครื่องที่จำไว้ ---------- */
+/** เครื่องเก็บ token ของตัวเอง ชื่อ และวันหมดอายุ ไม่เก็บ PIN · step: 1 อีเมล 2 รหัส 3 ตั้ง PIN 4 ใส่ PIN */
+function dev() { try { var o = JSON.parse(lstore('cf_dev') || 'null'); if (o && /^[0-9a-f]{64}$/.test(o.t) && Date.parse(o.x) > Date.now()) return o; if (o) lstore('cf_dev', null); } catch (e) { } return null; }
+function firstStep() { return dev() ? 4 : 1; }
+function canKeep() { lstore('cf_p', '1'); var y = lstore('cf_p') === '1'; lstore('cf_p', null); return y && !!(window.crypto && crypto.getRandomValues); }
+function rand64() { var a = new Uint8Array(32); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+function dropDev(t) { var o = dev(); if (o && o.t === t) lstore('cf_dev', null); }
+function digits(s) { return String(s).replace(/[๐-๙]/g, function (c) { return c.charCodeAt(0) - 0x0E50; }).replace(/\s/g, ''); }
+
 /* ---------- ติดต่อหลังบ้าน ---------- */
 function api(p) {
   if (token) p.t = token;
@@ -42,7 +51,7 @@ function call(p, quiet) {
   busy++; paintBusy();
   return api(p).then(function (r) { if (!r.ok) throw r; return r; }).catch(function (e) {
     if (!e || !e.code) e = { code: 'ERR', msg: 'หน้าเว็บขัดข้อง โหลดหน้าใหม่แล้วลองอีกครั้ง' };
-    if (e.code === 'AUTH') { token = null; store('cf_t', null); D = null; step = 1; toast('หมดเวลาเข้าระบบ เข้าใหม่แล้วค่าที่กรอกค้างไว้ยังอยู่', true); render(); } else if (!quiet) toast(e.msg, true);
+    if (e.code === 'AUTH') { token = null; store('cf_t', null); D = null; step = firstStep(); toast('หมดเวลาเข้าระบบ เข้าใหม่แล้วค่าที่กรอกค้างไว้ยังอยู่', true); render(); } else if (!quiet) toast(e.msg, true);
     throw e;
   }).finally(function () { busy--; paintBusy(); });
 }
@@ -50,9 +59,10 @@ function paintBusy() { document.querySelectorAll('[data-busy]').forEach(function
 function load(fy, after) {
   var my = ++seq;
   return call({ a: 'load', fy: fy || (D && D.fy) || undefined }).then(function (r) {
-    if (my !== seq) return; var first = !D || D.fy !== r.fy; D = r; D.by = {}; D.recs.forEach(function (x) { D.by[x.m + '|' + x.i] = x; }); D.item = {}; var dup = {}; D.items.forEach(function (x) { D.item[x.id] = x; dup[x.nm] = (dup[x.nm] || 0) + 1; });
+    if (my !== seq) return; var first = !D || D.fy !== r.fy; D = r; lastMe = r.me.id; D.by = {}; D.recs.forEach(function (x) { D.by[x.m + '|' + x.i] = x; }); D.item = {}; var dup = {}; D.items.forEach(function (x) { D.item[x.id] = x; dup[x.nm] = (dup[x.nm] || 0) + 1; });
     D.items.forEach(function (x) { x.lb = x.nm.replace(/\.{4,}/, '') + (dup[x.nm] > 1 ? ' (' + (/^S1-WW/.test(x.id) ? x.ds : x.cat) + ')' : ''); }); // ชื่อใน V7 ซ้ำกันได้ จึงบอกหมวดกำกับในรายการรวม
     D.na = {}; D.iy.forEach(function (x) { D.na[x.i] = x; }); D.fby = {}; D.fuel.forEach(function (x) { D.fby[x.m + '|' + x.c] = x; });
+    Object.keys(sel).forEach(function (k) { if (k[0] !== 'n' && !(D.by[k] && D.by[k].rev === sel[k])) delete sel[k]; }); // ติ๊กไว้แล้วมีคนแก้ค่า ต้องดูและติ๊กใหม่
     if (first) { readDrafts(); var open = D.months.filter(function (m) { return m.open; }); if (!month || !D.months.some(function (m) { return m.m === month; })) month = open.length ? open[open.length - 1].m : D.months[0].m; }
     settle(); if (after) after(); render();
   });
@@ -102,7 +112,7 @@ function render() { // วาดใหม่แล้วคืนเคอร์
 }
 function draw() {
   var A = $('app');
-  if (!token || !D) { A.innerHTML = token ? '<div class="flex min-h-screen items-center justify-center gap-3 text-green-900"><span class="spin"></span>กำลังโหลดข้อมูล</div>' : loginView(); if (!token) { var f = $(step === 1 ? 'em' : 'cd'); if (f) f.focus(); } return; }
+  if (!token || !D || step === 3) { A.innerHTML = token && step !== 3 && failed ? '<div class="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-center"><p>เข้าระบบแล้ว แต่ยังโหลดข้อมูลไม่ได้</p><button class="btn" data-act="retry" data-busy>ลองใหม่</button><button class="btn3" data-act="logout">ออกจากระบบ</button></div>' : token && step !== 3 ? '<div class="flex min-h-screen items-center justify-center gap-3 text-green-900"><span class="spin"></span>กำลังโหลดข้อมูล</div>' : loginView(); var f = $(['', 'em', 'cd', 'p1', dev() ? 'pn' : 'em'][step]); if (f) f.focus(); paintBusy(); return; }
   var P = [['home', 'ภาพรวมข้อมูล'], ['entry', 'บันทึกรายเดือน'], ['fuel', 'น้ำมัน'], ['na', 'รายการที่ใช้ในปีนี้'], ['result', 'ผลคำนวณ'], ['ef', 'ค่า EF']], pend = can(['ADMIN']) ? reviewList().length : 0, naP = D.iy.filter(function (x) { return x.st === 'PROPOSED'; }).length;
   if (can(['ADMIN'])) P.splice(3, 0, ['review', 'ตรวจสอบข้อมูล', pend]); if (can(['ADMIN'])) P.push(['users', 'ผู้ใช้'], ['settings', 'ตั้งค่า'], ['audit', 'ประวัติการแก้ไข']);
   P.forEach(function (x) { if (x[0] === 'na' && can(['ADMIN'])) x[2] = naP; }); if (!P.some(function (x) { return x[0] === page; })) page = 'home';
@@ -111,20 +121,22 @@ function draw() {
     (menu ? '<div class="fixed inset-0 z-30 bg-black/40 md:hidden" data-act="menu"></div>' : '') +
     '<aside class="' + (menu ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden') + ' w-64 shrink-0 flex-col bg-green-800 p-3 md:sticky md:top-0 md:flex md:h-screen"><div class="px-2 pb-4 pt-2 text-white"><b class="text-lg">คาร์บอนฟุตพริ้นท์</b><div class="text-green-100">รพ.ร้องกวาง</div></div><nav class="flex-1 space-y-1 overflow-y-auto">' +
     P.map(function (x) { return '<button class="nav ' + (page === x[0] ? 'on' : '') + '" data-act="go" data-p="' + x[0] + '"' + (page === x[0] ? ' aria-current="page"' : '') + '><span>' + x[1] + '</span>' + (x[2] ? '<span class="rounded-full bg-amber-300 px-2 text-sm font-bold text-amber-950">' + x[2] + '</span>' : '') + '</button>'; }).join('') +
-    '</nav><div class="border-t border-green-600 px-2 pt-3 text-green-50"><div class="truncate font-bold">' + esc(D.me.name) + '</div><div class="text-sm">' + ROLE[D.me.role] + '</div><button class="mt-1 underline" data-act="logout">ออกจากระบบ</button><div class="mt-2 text-xs text-green-100">เว็บ ' + WEB + ' · หลังบ้าน ' + esc(D.ver) + '</div></div></aside>' +
+    '</nav><div class="border-t border-green-600 px-2 pt-3 text-green-50"><div class="truncate font-bold">' + esc(D.me.name) + '</div><div class="text-sm">' + ROLE[D.me.role] + '</div><button class="mt-1 underline" data-act="logout">ออกจากระบบ</button>' + (dev() ? '<button class="mt-1 block text-sm underline" data-act="forget">เลิกจำเครื่องนี้</button>' : '') + '<div class="mt-2 text-xs text-green-100">เว็บ ' + WEB + ' · หลังบ้าน ' + esc(D.ver) + '</div></div></aside>' +
     '<main class="min-w-0 flex-1 p-3 pb-28 md:p-6 md:pb-28"><div class="mx-auto max-w-6xl">' + head(P) + VIEW[page]() + '</div></main></div>';
   paintBusy(); if (page === 'fuel') fillPhotos();
   if (focusItem) { var el = $('f-' + focusItem); focusItem = null; if (el) { el.focus(); if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); } }
 }
 function head(P) {
   var t = P.filter(function (x) { return x[0] === page; })[0][1], noYear = ['users', 'settings', 'audit', 'ef'].indexOf(page) >= 0;
-  return '<div class="mb-4 flex flex-wrap items-center justify-between gap-3"><h1>' + t + '</h1><div class="flex items-center gap-2"><span id="busy" class="spin hidden text-green-800" aria-label="กำลังทำงาน"></span>' + (noYear ? '' : '<label for="fy" class="whitespace-nowrap text-slate-600">ปีงบประมาณ</label><select id="fy" class="w-28" data-ch="fy">' + D.years.map(function (y) { return '<option' + (y.fy === D.fy ? ' selected' : '') + '>' + y.fy + '</option>'; }).join('') + '</select>') + '</div></div>' +
+  return '<div class="mb-4 flex flex-wrap items-center justify-between gap-3"><h1>' + t + '</h1><div class="flex items-center gap-2"><span id="busy" class="spin hidden text-green-800" aria-label="กำลังทำงาน"></span><button class="btn3 whitespace-nowrap" data-act="refresh" data-busy title="ดึงข้อมูลล่าสุด อยู่หน้าเดิม">↻ รีเฟรช</button>' + (noYear ? '' : '<label for="fy" class="whitespace-nowrap text-slate-600">ปีงบประมาณ</label><select id="fy" class="w-28" data-ch="fy">' + D.years.map(function (y) { return '<option' + (y.fy === D.fy ? ' selected' : '') + '>' + y.fy + '</option>'; }).join('') + '</select>') + '</div></div>' +
     (!noYear && D.fy < 2570 ? '<div class="info mb-4">ปีงบ ' + D.fy + ' เป็นข้อมูลย้อนหลัง ดูได้อย่างเดียว และยังไม่ได้นำเข้าจาก V7</div>' : '');
 }
 function loginView() {
   return '<div class="flex min-h-screen items-center justify-center p-4"><div class="w-full max-w-sm"><div class="mb-5 text-center"><div class="text-2xl font-bold text-green-900">คาร์บอนฟุตพริ้นท์</div><div class="text-slate-600">โรงพยาบาลร้องกวาง</div></div><div class="card space-y-4 p-6">' +
-    (step === 1 ? '<form data-sub="otp" class="space-y-4"><div><label class="lb" for="em">อีเมล Gmail ที่ได้รับสิทธิ์</label><input id="em" type="email" autocomplete="email" inputmode="email" required value="' + esc(email) + '"></div><button class="btn w-full" data-busy>ขอรหัสเข้าระบบ</button></form>' + (window.CARBON_DEMO_LOGIN ? window.CARBON_DEMO_LOGIN() : '')
-      : '<form data-sub="code" class="space-y-4"><p>ถ้า <b class="break-all">' + esc(email) + '</b> มีสิทธิ์ จะได้รับรหัส 6 หลักทางอีเมล ใช้ได้ 5 นาที</p><p class="text-sm text-slate-600">อ้างอิง <b>' + esc(otp.ref) + '</b> ต้องตรงกับในอีเมล ถ้าไม่ได้รับใน 2 นาที ดูในโฟลเดอร์สแปม หรือรอ 1 ชั่วโมงแล้วขอใหม่ ถ้ายังไม่ได้ ให้แจ้งผู้ดูแลระบบ</p>' + (window.CARBON_DEMO_MAIL ? window.CARBON_DEMO_MAIL() : '') + '<div><label class="lb" for="cd">รหัส 6 หลัก</label><input id="cd" class="text-center text-2xl tracking-[.4em]" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div><button class="btn w-full" data-busy>เข้าระบบ</button><button type="button" class="btn3 w-full" data-act="back">เปลี่ยนอีเมลหรือขอรหัสใหม่</button></form>') +
+    (step === 4 && dev() ? '<form data-sub="pin" class="space-y-4"><p>สวัสดี <b>' + esc(dev().n) + '</b></p><div><label class="lb" for="pn">PIN 6 หลัก</label><input id="pn" type="password" class="text-center text-2xl tracking-[.4em]" inputmode="numeric" autocomplete="off" maxlength="6" required></div><button class="btn w-full" data-busy>เข้าระบบ</button><button type="button" class="btn3 w-full" data-act="useMail">ลืม PIN หรือใช้บัญชีอื่น</button><button type="button" class="btn3 w-full" data-act="forget">เลิกจำเครื่องนี้</button><p class="text-sm text-slate-600">เครื่องนี้จำไว้ถึง ' + dt(dev().x).replace(/ \d\d:\d\d$/, '') + '</p></form>'
+      : step === 3 ? '<form data-sub="setpin" class="space-y-4"><p><b>ตั้ง PIN 6 หลัก</b> ใช้เข้าระบบบนเครื่องนี้ ' + otp.pin + ' วัน โดยไม่ต้องรอรหัสทางอีเมล</p>' + (dev() && dev().u !== otp.me.id ? '<div class="note">เครื่องนี้จำ ' + esc(dev().n) + ' ไว้อยู่ ถ้าตั้ง PIN จะแทนที่ของคนเดิม</div>' : '') + '<div><label class="lb" for="p1">PIN ใหม่</label><input id="p1" type="password" class="text-center text-2xl tracking-[.4em]" inputmode="numeric" autocomplete="off" maxlength="6" required></div><div><label class="lb" for="p2">ใส่ PIN เดิมอีกครั้ง</label><input id="p2" type="password" class="text-center text-2xl tracking-[.4em]" inputmode="numeric" autocomplete="off" maxlength="6" required></div><button class="btn w-full" data-busy>ตั้ง PIN และเข้าระบบ</button><button type="button" class="btn3 w-full" data-act="skipPin" data-busy>ไม่จำเครื่องนี้</button></form>'
+      : step === 1 || step === 4 ? '<form data-sub="otp" class="space-y-4"><div><label class="lb" for="em">อีเมล Gmail ที่ได้รับสิทธิ์</label><input id="em" type="email" autocomplete="email" inputmode="email" required value="' + esc(email) + '"></div><button class="btn w-full" data-busy>ขอรหัสเข้าระบบ</button>' + (dev() ? '<button type="button" class="btn3 w-full" data-act="usePin">เข้าด้วย PIN ของ ' + esc(dev().n) + '</button>' : '') + '</form>' + (window.CARBON_DEMO_LOGIN ? window.CARBON_DEMO_LOGIN() : '')
+      : '<form data-sub="code" class="space-y-4"><p>ถ้า <b class="break-all">' + esc(email) + '</b> มีสิทธิ์ จะได้รับรหัส 6 หลักทางอีเมล ใช้ได้ 5 นาที</p><p class="text-sm text-slate-600">อ้างอิง <b>' + esc(otp.ref) + '</b> ต้องตรงกับในอีเมล ถ้าไม่ได้รับใน 2 นาที ดูในโฟลเดอร์สแปม หรือรอ 1 ชั่วโมงแล้วขอใหม่ ถ้ายังไม่ได้ ให้แจ้งผู้ดูแลระบบ</p>' + (window.CARBON_DEMO_MAIL ? window.CARBON_DEMO_MAIL() : '') + '<div><label class="lb" for="cd">รหัส 6 หลัก</label><input id="cd" class="text-center text-2xl tracking-[.4em]" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div>' + (otp.pin && canKeep() ? '<label class="flex items-start gap-2"><input id="kp" type="checkbox" class="mt-1" data-ch="keep"' + (keep ? ' checked' : '') + '><span>จำเครื่องนี้ ' + otp.pin + ' วัน ครั้งต่อไปใช้ PIN<span class="block text-sm text-slate-600">ถ้าเป็นเครื่องที่ใช้ร่วมกันหลายคน ให้เอาออก</span></span></label>' : '') + '<button class="btn w-full" data-busy>เข้าระบบ</button><button type="button" class="btn3 w-full" data-act="back">เปลี่ยนอีเมลหรือขอรหัสใหม่</button></form>') +
     '</div><p class="mt-4 text-center text-sm text-slate-500">เว็บ ' + WEB + '</p></div></div>';
 }
 
@@ -308,7 +320,7 @@ VIEW.users = function () {
   return '<button class="btn mb-4" data-act="userNew">+ เพิ่มผู้ใช้</button><section class="card overflow-x-auto p-0"><table class="tb"><tr><th>ชื่อ</th><th>อีเมล</th><th>บทบาท</th><th>สถานะ</th><th>เข้าล่าสุด</th><th></th></tr>' + aux.users.map(function (u, k) { return '<tr><td>' + esc(u.name) + '</td><td class="break-all">' + esc(u.email) + '</td><td class="whitespace-nowrap">' + ROLE[u.role] + '</td><td>' + (u.st === 'ACTIVE' ? '<span class="tag t-ok">ใช้งาน</span>' : '<span class="tag t-na">ปิดแล้ว</span>') + '</td><td class="whitespace-nowrap">' + dt(u.last) + '</td><td><button class="btn3 min-h-0 py-0.5" data-act="userEdit" data-k="' + k + '">แก้ไข</button></td></tr>'; }).join('') + '</table></section>';
 };
 function userForm(u) {
-  ask(u ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้', '<div class="space-y-3"><div><label class="lb" for="u1">ชื่อ</label><input id="u1" required maxlength="80" value="' + esc(u ? u.name : '') + '"></div><div><label class="lb" for="u2">Gmail</label><input id="u2" type="email" required value="' + esc(u ? u.email : '') + '"' + (u ? ' disabled' : '') + '>' + (u ? '<p class="mt-1 text-sm text-slate-600">เปลี่ยนอีเมลไม่ได้ ถ้าคนเปลี่ยน ให้ปิดบัญชีนี้แล้วเพิ่มผู้ใช้ใหม่</p>' : '') + '</div><div><label class="lb" for="u3">บทบาท</label><select id="u3">' + ['ENV', 'VIEWER', 'ADMIN'].map(function (r) { return '<option value="' + r + '"' + (u && u.role === r ? ' selected' : '') + '>' + ROLE[r] + '</option>'; }).join('') + '</select></div>' + (u ? '<label class="flex items-center gap-2"><input type="checkbox" id="u4"' + (u.st === 'ACTIVE' ? ' checked' : '') + '>ใช้งานได้</label><p class="text-sm text-slate-600">เปลี่ยนบทบาทหรือปิดบัญชี ผู้ใช้จะหลุดจากระบบทันที</p>' : '') + '</div>', 'บันทึก').then(function (o) { if (!o) return; return call({ a: 'userSave', user: { id: u ? u.id : '', rv: u ? u.rv : undefined, name: o.u1, email: o.u2, role: o.u3, active: u ? o.u4 : true } }).then(function (r) { aux.users = r.users; render(); toast('บันทึกผู้ใช้แล้ว'); }); }).catch(function () { });
+  ask(u ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้', '<div class="space-y-3"><div><label class="lb" for="u1">ชื่อ</label><input id="u1" required maxlength="80" value="' + esc(u ? u.name : '') + '"></div><div><label class="lb" for="u2">Gmail</label><input id="u2" type="email" required value="' + esc(u ? u.email : '') + '"' + (u ? ' disabled' : '') + '>' + (u ? '<p class="mt-1 text-sm text-slate-600">เปลี่ยนอีเมลไม่ได้ ถ้าคนเปลี่ยน ให้ปิดบัญชีนี้แล้วเพิ่มผู้ใช้ใหม่</p>' : '') + '</div><div><label class="lb" for="u3">บทบาท</label><select id="u3">' + ['ENV', 'VIEWER', 'ADMIN'].map(function (r) { return '<option value="' + r + '"' + (u && u.role === r ? ' selected' : '') + '>' + ROLE[r] + '</option>'; }).join('') + '</select></div>' + (u ? '<label class="flex items-center gap-2"><input type="checkbox" id="u4"' + (u.st === 'ACTIVE' ? ' checked' : '') + '>ใช้งานได้</label><p class="text-sm text-slate-600">เปลี่ยนบทบาทหรือปิดบัญชี ผู้ใช้จะหลุดจากระบบทันที</p>' + (D.pin ? '<label class="flex items-start gap-2"><input type="checkbox" id="u5" class="mt-1"><span>ให้ทุกเครื่องของผู้ใช้นี้เข้าใหม่ด้วยรหัสทางอีเมล<span class="block text-sm text-slate-600">ใช้เมื่อเครื่องหาย หรือสงสัยว่ามีคนอื่นรู้ PIN</span></span></label>' : '') : '') + '</div>', 'บันทึก').then(function (o) { if (!o) return; return call({ a: 'userSave', user: { id: u ? u.id : '', rv: u ? u.rv : undefined, name: o.u1, email: o.u2, role: o.u3, active: u ? o.u4 : true, kick: !!o.u5 } }).then(function (r) { aux.users = r.users; render(); toast('บันทึกผู้ใช้แล้ว'); }); }).catch(function () { });
 }
 VIEW.settings = function () {
   return '<section class="card mb-4 space-y-4"><h2>ค่าตั้งต้น</h2>' + D.setDef.map(function (s) { var v = D.set[s.k]; return '<div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_6rem] sm:items-center"><label for="s_' + s.k + '">' + esc(s.d) + '</label>' + (s.ty === 'bool' ? '<select id="s_' + s.k + '"><option value="FALSE">ไม่</option><option value="TRUE"' + (v === 'TRUE' ? ' selected' : '') + '>ได้</option></select>' : '<input id="s_' + s.k + '" inputmode="decimal" value="' + esc(v) + '">') + '<button class="btn2" data-act="setSave" data-k="' + s.k + '" data-busy>บันทึก</button></div>'; }).join('') + '</section>' +
@@ -322,17 +334,34 @@ VIEW.audit = function () {
 };
 
 /* ---------- เหตุการณ์ ---------- */
+/** เข้าระบบสำเร็จ: คนเดิมกลับมาหลังหมดเวลา ให้อยู่หน้าเดิม */
+function enter(r) { token = r.token; store('cf_t', token); D = null; if (r.me.id !== lastMe) { page = 'home'; month = null; aux = {}; photos = {}; sel = {}; } }
+function go() { step = 1; failed = false; render(); return load().catch(function (e) { if (token && !D) { failed = true; render(); } throw e; }); }
+/** ดึงข้อมูลล่าสุดโดยอยู่หน้าเดิม · ค่าที่พิมพ์ค้างไม่หาย แต่เตือนว่ายังไม่บันทึก */
+function refresh() {
+  var was = {}, set = D.set;
+  return load(D.fy, function () {
+    ['users', 'audit', 'health'].forEach(function (k) { delete aux[k]; });
+    if (page === 'settings') D.setDef.forEach(function (s) { var i = $('s_' + s.k); if (i && i.value.trim() !== String(set[s.k])) was[s.k] = i.value; });
+  }).then(function () {
+    if (!D) return; var n = Object.keys(draft).length + Object.keys(fdraft).length; Object.keys(was).forEach(function (k) { var i = $('s_' + k); if (i) { i.value = was[k]; n++; } });
+    toast('ข้อมูลล่าสุดแล้ว' + (n ? ' แต่ยังมี ' + n + ' รายการที่ไม่ได้บันทึกลงระบบ ค่าที่กรอกยังอยู่' : ''), n > 0);
+  });
+}
 function done(msg) { return function () { return load().then(function () { toast(msg); }); }; }
 function naSend(list, why) { return ask('ปีงบ ' + D.fy + ' ไม่มีกิจกรรมนี้', '<p class="mb-3">เสนอ ' + list.length + ' รายการให้ Admin อนุมัติ</p><label class="lb" for="why">เหตุผล</label><input id="why" maxlength="300" value="' + esc(why || '') + '">', 'เสนอ').then(function (o) { if (o) return call({ a: 'naPropose', fy: D.fy, list: list, reason: o.why }).then(done('เสนอแล้ว รอ Admin อนุมัติ')); }); }
 function naDecide(list, yes, title) { return (yes ? Promise.resolve({ why: '' }) : ask(title, '<label class="lb" for="why">เหตุผล</label><input id="why" maxlength="300">', 'ยืนยัน')).then(function (o) { if (o) return call({ a: 'naDecide', fy: D.fy, list: list, yes: yes, reason: o.why }).then(done('บันทึกแล้ว ' + list.length + ' รายการ')); }); }
 var ON = {
   menu: function () { menu = !menu; render(); }, go: function (b) { page = b.dataset.p; menu = false; if (page === 'users' || page === 'audit') delete aux[page]; render(); window.scrollTo(0, 0); },
   month: function (b) { month = b.dataset.m; render(); }, tab: function (b) { tab = b.dataset.t; render(); }, jump: function (b) { var i = D.item[b.dataset.i]; onlyMissing = false; if (fromFuel(i.id, month)) page = 'fuel'; else { page = 'entry'; tab = i.sc; focusItem = i.id; } render(); },
-  back: function () { step = 1; render(); }, logout: function () { var p = call({ a: 'logout' }, true); token = null; store('cf_t', null); if (D && (Object.keys(draft).length || Object.keys(fdraft).length)) toast('ออกจากระบบแล้ว ค่าที่ยังไม่บันทึกเก็บไว้ในเครื่องนี้'); D = null; aux = {}; photos = {}; step = 1; render(); return p; },
+  refresh: function () { return refresh(); }, useMail: function () { step = 1; render(); }, usePin: function () { step = firstStep(); render(); }, retry: function () { return go(); },
+  skipPin: function () { return go(); },
+  forget: function () { var o = dev(); if (!o) { step = 1; return render(); } return ask('เลิกจำเครื่องนี้', '<p>ครั้งต่อไปต้องใช้รหัสทางอีเมล แล้วตั้ง PIN ใหม่</p>', 'เลิกจำ').then(function (y) { if (!y) return; lstore('cf_dev', null); if (!token) step = 1; render(); return call({ a: 'devForget', dev: o.t }, true).then(function () { toast('เลิกจำเครื่องนี้แล้ว'); }).catch(function () { toast('ลบออกจากเครื่องนี้แล้ว แต่ติดต่อระบบไม่ได้ ถ้าเครื่องหายหรือมีคนอื่นใช้ ให้แจ้ง Admin', true); }); }); },
+  back: function () { step = 1; render(); }, logout: function () { var p = call({ a: 'logout' }, true); token = null; store('cf_t', null); if (D && (Object.keys(draft).length || Object.keys(fdraft).length)) toast('ออกจากระบบแล้ว ค่าที่ยังไม่บันทึกเก็บไว้ในเครื่องนี้'); D = null; aux = {}; photos = {}; step = firstStep(); render(); return p; },
   saveOne: function (b) { return saveItems([b.dataset.i]); }, saveAll: function () { return saveItems(dirtyOf(month)); }, fuelSave: function () { return fuelSave(); },
   submit: function () { var L = submitList(month).map(function (r) { return { m: r.m, i: r.i, rev: r.rev }; }); return call({ a: 'submit', list: L }).then(done('ส่งตรวจแล้ว ' + L.length + ' รายการ')); },
   unlock: function (b) { var r = D.by[month + '|' + b.dataset.i]; return ask('ปลดล็อกข้อมูลที่ตรวจแล้ว', '<label class="lb" for="why">เหตุผล</label><input id="why" maxlength="300">', 'ปลดล็อก').then(function (o) { if (o) return call({ a: 'unlock', reason: o.why, list: [{ m: r.m, i: r.i, rev: r.rev }] }).then(done('ปลดล็อกแล้ว แก้ไขได้')); }); },
-  selAll: function (b) { reviewList().forEach(function (r) { if (r.m === b.dataset.m) sel[r.m + '|' + r.i] = true; }); render(); },
+  selAll: function (b) { reviewList().forEach(function (r) { if (r.m === b.dataset.m) sel[r.m + '|' + r.i] = r.rev; }); render(); },
   verify: function () { var L = reviewList().filter(function (r) { return sel[r.m + '|' + r.i]; }).map(function (r) { return { m: r.m, i: r.i, rev: r.rev }; }); return call({ a: 'verify', list: L }).then(function () { sel = {}; }).then(done('ตรวจแล้ว ' + L.length + ' รายการ')); },
   useMine: function (b) { var f = b.dataset.k === 'f', k = month + '|' + b.dataset.i; if (f) { fdraft[k].rev = D.fby[k] ? D.fby[k].rev : 0; } else draft[k].rev = serverVal(b.dataset.i, month).rev; keepDrafts(); render(); },
   useTheirs: function (b) { delete (b.dataset.k === 'f' ? fdraft : draft)[month + '|' + b.dataset.i]; keepDrafts(); render(); },
@@ -347,8 +376,13 @@ var ON = {
 document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-act]'); if (!b || b.disabled) return; var f = ON[b.dataset.act]; if (f) { var p = f(b); if (p && p.catch) p.catch(function () { }); } else if (window.CARBON_DEMO_ACT) window.CARBON_DEMO_ACT(b.dataset.act, b); });
 document.addEventListener('submit', function (e) {
   var k = e.target.dataset.sub; if (!k) return; e.preventDefault(); if (busy) return;
-  if (k === 'otp') { email = $('em').value.trim(); call({ a: 'otpSend', email: email }).then(function (r) { otp = r; step = 2; render(); }).catch(function () { }); }
-  else call({ a: 'otpVerify', email: email, rid: otp.rid, code: $('cd').value.replace(/[๐-๙]/g, function (c) { return c.charCodeAt(0) - 0x0E50; }).replace(/\s/g, '') }).then(function (r) { token = r.token; store('cf_t', token); step = 1; D = null; page = 'home'; month = null; render(); return load(); }).catch(function () { });
+  if (k === 'otp') { email = $('em').value.trim(); call({ a: 'otpSend', email: email }).then(function (r) { otp = r; keep = true; step = 2; render(); }).catch(function () { }); }
+  else if (k === 'pin') { var d = dev(); if (!d) { step = 1; return render(); } call({ a: 'pinLogin', dev: d.t, pin: digits($('pn').value) }).then(function (r) { enter(r); return go(); }).catch(function (e) { if (e.code === 'NODEV') { dropDev(d.t); step = 1; render(); } else if ($('pn')) { $('pn').value = ''; $('pn').focus(); } }); }
+  else if (k === 'setpin') {
+    var a = digits($('p1').value); if (!/^\d{6}$/.test(a)) return toast('PIN ต้องเป็นตัวเลข 6 หลัก', true); if (a !== digits($('p2').value)) { $('p2').value = ''; $('p2').focus(); return toast('PIN สองช่องไม่ตรงกัน', true); }
+    var od = dev(), nt = otp.tk = otp.tk || rand64(); call({ a: 'devAdd', pin: a, dev: nt, old: od && od.t !== nt ? od.t : '' }).then(function (r) { lstore('cf_dev', JSON.stringify({ t: nt, n: otp.me.name, u: otp.me.id, x: r.exp })); toast('จำเครื่องนี้แล้ว ครั้งต่อไปใช้ PIN'); return go(); }).catch(function (e) { if (e.code === 'PINTIME') go().catch(function () { }); });
+  }
+  else call({ a: 'otpVerify', email: email, rid: otp.rid, code: digits($('cd').value) }).then(function (r) { var ask3 = otp.pin && keep && canKeep(); enter(r); otp.me = r.me; if (ask3) { step = 3; return render(); } return go(); }).catch(function () { });
 });
 document.addEventListener('input', function (e) {
   var t = e.target, k; if (!D) return;
@@ -356,10 +390,10 @@ document.addEventListener('input', function (e) {
   if (t.dataset.fu === 'v') { setF(t.dataset.c, month, 'v', t.value.trim()); if (t.value.trim()) document.querySelector('[data-fu="nu"][data-c="' + t.dataset.c + '"]').checked = false; ftouch(t.dataset.c); }
 });
 document.addEventListener('change', function (e) {
-  var t = e.target, k = t.dataset.ch; if (!D) return;
+  var t = e.target, k = t.dataset.ch; if (k === 'keep') keep = t.checked; if (!D) return;
   if (t.dataset.in === 'tx') { setDraft(t.dataset.i, month, 'tx', t.value); touch(t.dataset.i); } if (t.dataset.in === 'na') { setDraft(t.dataset.i, month, 'na', t.checked); if (t.checked) { var f = $('f-' + t.dataset.i); if (f) f.value = ''; } touch(t.dataset.i); }
   if (t.dataset.fu === 'nu') { setF(t.dataset.c, month, 'nu', t.checked); if (t.checked) $('c-' + t.dataset.c).value = ''; ftouch(t.dataset.c); }
-  if (k === 'fy') load(Number(t.value)).catch(function () { if (D) render(); }); if (k === 'only') { onlyMissing = t.checked; render(); } if (k === 'sel') { sel[t.dataset.k] = t.checked; render(); } if (k === 'nas') sel['n' + t.dataset.i] = t.checked;
+  if (k === 'fy') load(Number(t.value)).catch(function () { if (D) render(); }); if (k === 'only') { onlyMissing = t.checked; render(); } if (k === 'sel') { if (t.checked && D.by[t.dataset.k]) sel[t.dataset.k] = D.by[t.dataset.k].rev; else delete sel[t.dataset.k]; render(); } if (k === 'nas') sel['n' + t.dataset.i] = t.checked;
 });
 /** ปรับเฉพาะสถานะของแถวที่กำลังพิมพ์ ไม่วาดทั้งหน้า เคอร์เซอร์จึงไม่หลุด */
 function touch(i) { var s = $('s-' + i); if (s) s.innerHTML = rowState(i, cur(i, month)); setBar(dirtyOf(month).length, 'saveAll'); var b = document.querySelector('[data-act="submit"]'); if (b && dirtyOf(month).length) { b.setAttribute('data-off', ''); b.disabled = true; } }
@@ -367,6 +401,6 @@ function ftouch(c) { var v = D.cars.filter(function (x) { return x.id === c; })[
 function setBar(n, act) { var l = $('barl'), b = document.querySelector('[data-act="' + act + '"]'); if (!l || !b) return; l.textContent = n ? 'ยังไม่บันทึกลงระบบ ' + n + ' รายการ' : 'ไม่มีค่าที่ค้างบันทึก'; if (n) b.removeAttribute('data-off'); else b.setAttribute('data-off', ''); b.disabled = !n || busy > 0; }
 window.addEventListener('beforeunload', function (e) { if (Object.keys(draft).length || Object.keys(fdraft).length) { e.preventDefault(); e.returnValue = ''; } });
 
-window.CARBON_START = function (tk) { token = (typeof tk === 'string' && tk) || store('cf_t') || null; render(); if (token) load().catch(function () { if (!D) { token = null; render(); } }); };
+window.CARBON_START = function (tk) { token = (typeof tk === 'string' && tk) || store('cf_t') || null; step = token ? 1 : firstStep(); render(); if (token) go().catch(function () { }); };
 if (!window.CARBON_WAIT) window.CARBON_START();
 })();
