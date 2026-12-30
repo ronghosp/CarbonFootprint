@@ -4,7 +4,7 @@
  * ไม่มีอีเมล รหัสชีต หรือค่าลับในไฟล์นี้: ค่าลับสร้างเองและเก็บใน Script Properties
  * ทุกคำสั่งตรวจ token และบทบาทจากชีต Users ใหม่ทุกครั้ง ไม่เชื่อบทบาทที่หน้าเว็บส่งมา
  */
-var VER = '0.2.4';
+var VER = '0.3.0';
 var TZ = 'Asia/Bangkok';
 
 /* ---------- โครงตาราง ---------- */
@@ -34,6 +34,7 @@ var TEXT_VALUE_SHEETS_ = { Settings: 1 };
 
 var ST = { NONE: 'NOT_RECORDED', REC: 'RECORDED', NA: 'NO_ACTIVITY', PEND: 'PENDING_REVIEW', OK: 'VERIFIED' };
 var FIRST_FY = 2570; // ปีงบแรกที่กรอกผ่านระบบ ก่อนหน้านี้เป็นข้อมูลย้อนหลัง
+var OLD_FY = 2567; // ปีงบย้อนหลังเก่าสุดที่ V7 มีข้อมูล
 var HIST = 'HISTORICAL_IMPORT';
 var FUEL = 'FUEL_TAB'; // ยอดรวมที่มาจากแท็บน้ำมัน
 /** รายการเชื้อเพลิงของ V7 ที่กรอกแยกคัน/เครื่องในแท็บน้ำมัน */
@@ -81,7 +82,7 @@ function recheck_() {
   if (!REQ_) return; var u = userBy_('UserID', REQ_.id);
   if (!u || String(u.Status) !== 'ACTIVE' || (Number(u.SessionVersion) || 0) !== REQ_.v || REQ_.roles.indexOf(String(u.Role)) < 0) throw E_('AUTH', 'สิทธิ์ของคุณเปลี่ยนไป กรุณาเข้าสู่ระบบใหม่');
 }
-function openYear_(fy) { if (!read_('FiscalYears').some(function (y) { return Number(y.FiscalYear) === Number(fy) && String(y.Status) === 'OPEN'; })) throw E_('LOCKED', 'ปีงบประมาณ ' + fy + ' ปิดแล้วหรือยังไม่เปิด'); }
+function openYear_(fy) { if (!read_('FiscalYears').some(function (y) { return Number(y.FiscalYear) === Number(fy) && /^(OPEN|HISTORICAL)$/.test(String(y.Status)); })) throw E_('LOCKED', 'ปีงบประมาณ ' + fy + ' ปิดแล้วหรือยังไม่เปิด'); }
 
 /** อ่านทั้งชีตครั้งเดียวเป็นอ็อบเจกต์ตามหัวคอลัมน์ (_r = เลขแถวจริง) */
 function read_(name) {
@@ -315,6 +316,7 @@ var ROUTES_ = {
   otpSend: { open: true, fn: otpSend_ }, otpVerify: { open: true, fn: otpVerify_ }, pinLogin: { open: true, fn: pinLogin_ }, devForget: { open: true, fn: devForget_ },
   devAdd: { roles: ALL_, fn: devAdd_ },
   logout: { roles: ALL_, fn: logout_ }, load: { roles: ALL_, fn: load_ },
+  importCheck: { roles: AE_, fn: importCheck_ }, importSave: { roles: AE_, fn: importSave_ },
   save: { roles: AE_, fn: save_ }, submit: { roles: AE_, fn: submit_ }, naPropose: { roles: AE_, fn: naPropose_ },
   fuelSave: { roles: AE_, fn: fuelSave_ }, vehicleSave: { roles: AE_, fn: vehicleSave_ }, photoSave: { roles: AE_, fn: photoSave_ }, photos: { roles: ALL_, fn: photos_ },
   verify: { roles: A_, fn: verify_ }, unlock: { roles: A_, fn: unlock_ }, naDecide: { roles: A_, fn: naDecide_ },
@@ -368,11 +370,13 @@ function efMap_(set) {
   var m = {}; read_('EmissionFactors').forEach(function (e) { if (String(e.EFSet) === set) m[e.ItemID + '|' + e.Component] = Number(e.Value); });
   return function (id, c) { var v = m[id + '|' + c]; if (v === undefined || isNaN(v)) throw E_('EF', 'ไม่พบค่า EF ของ ' + id + ' (' + c + ') ในชุด ' + set); return v; };
 }
+function hist_(r) { return r.SourceType === HIST; }
 function getter_(recs, na, off) {
   var m = {}; recs.forEach(function (r) { m[r.Month + '|' + r.ItemID] = r; });
   return function (id, month) {
     if (na[fyOf_(month) + '|' + id] || (off && off[id])) return { s: 'X' };
     var r = m[month + '|' + id]; if (!r || r.Status === ST.NONE) return null;
+    if (hist_(r) && r.Status !== ST.OK) return null; // ข้อมูลย้อนหลัง: ตรวจสอบแล้วเท่านั้นจึงนับในผล
     if (r.NoActivity === 'TRUE') return { s: 'N' };
     return { s: 'V', v: r.Value === '' ? 0 : Number(r.Value), t: String(r.ValueText || '') };
   };
@@ -386,7 +390,7 @@ function completeness_(master, by, na, fy, month, S) {
     c.n++; var r = by[month + '|' + i.ItemID]; if (!r || r.Status === ST.NONE) { c.y++; return; }
     c.x++; if (r.Status === ST.PEND) c.pend++; if (r.Status === ST.OK) c.ok++;
   });
-  c.color = monthColor_(c, month, S); return c;
+  c.color = fy < FIRST_FY && !c.x ? 'grey' : monthColor_(c, month, S); return c;
 }
 /** เขียว = ครบและตรวจแล้ว · เหลือง = บันทึกบางส่วน/รอตรวจ · แดง = เลยกำหนดแล้วยังขาด · เทา = ยังไม่ถึงรอบ */
 function monthColor_(c, month, S) {
@@ -402,14 +406,14 @@ function recOut_(r) {
 function load_(p, u, S) {
   var years = ensureYears_(read_('FiscalYears')), fy = Number(p.fy) || Math.max(fyOf_(prevMonth_(thisMonth_())), FIRST_FY);
   var yr = years.filter(function (y) { return Number(y.FiscalYear) === fy; })[0]; if (!yr) throw E_('BAD', 'ยังไม่มีปีงบประมาณนี้');
-  var master = master_(), iy = read_('ItemYearStatus'), na = naMap_(iy), recs = records_().filter(function (r) { return r.FiscalYear === fy; }), by = {};
+  var master = master_(), iy = read_('ItemYearStatus'), na = naMap_(iy), hw = {}, recs = records_().filter(function (r) { if (hist_(r) && r.Status === ST.PEND) hw[r.FiscalYear] = (hw[r.FiscalYear] || 0) + 1; return r.FiscalYear === fy; }), by = {};
   recs.forEach(function (r) { by[r.Month + '|' + r.ItemID] = r; });
   var months = fyMonths_(fy), set = String(yr.EFSet), ef = efMap_(set), off = {}, get = getter_(recs, na, off), live = master.filter(function (i) { return truthy_(i.Active); }), names = {};
   master.forEach(function (i) { if (!truthy_(i.Active)) off[i.ItemID] = 1; });
   read_('Users').forEach(function (x) { names[x.UserID] = String(x.Name); }); // ส่งเฉพาะชื่อ ไม่ส่งอีเมล
   var open = months.filter(function (m) { return monthOpen_(m, S); });
   return {
-    me: meOut_(u), pin: DEV_DAYS, now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
+    me: meOut_(u), pin: DEV_DAYS, imp: true, hw: hw, now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
     months: months.map(function (m) { var c = completeness_(master, by, na, fy, m, S); c.m = m; c.open = monthOpen_(m, S); c.due = dueDate_(m, S); return c; }),
     items: master.map(function (i) { return { id: i.ItemID, sc: String(i.Scope), cat: i.Category, nm: i.ItemName, un: i.Unit, ty: i.InputType, rq: truthy_(i.Required), ac: truthy_(i.Active), rule: i.RuleType, ow: i.OwnerUnit, au: i.AutoSource, ds: i.Description, sh: i.SourceSheet, cell: i.SourceCell, sug: truthy_(i.SuggestNA) }; }),
     types: animalTypes_(set), iy: iy.filter(function (r) { return Number(r.FiscalYear) === fy; }).map(function (r) { return { i: r.ItemID, st: r.State, why: String(r.Reason), pb: r.ProposedBy, db: r.DecidedBy, note: String(r.DecisionNote || '') }; }),
@@ -444,7 +448,7 @@ function median_(a) { a = a.slice().sort(function (x, y) { return x - y; }); var
  */
 function save_(p, u, S, rid) {
   var m = String(p.month || ''); if (!isMonth_(m)) throw E_('BAD', 'เดือนไม่ถูกต้อง');
-  var fy = fyOf_(m); if (fy < FIRST_FY) throw E_('LOCKED', 'ข้อมูลย้อนหลังแก้ไขผ่านหน้านี้ไม่ได้');
+  var fy = fyOf_(m);
   if (!monthOpen_(m, S)) throw E_('EARLY', 'เดือนนี้ยังไม่สิ้นสุด จึงยังบันทึกไม่ได้');
   var list = listIn_(p), why = reason_(p.reason), seen = {};
   return withLock_(function () {
@@ -465,17 +469,16 @@ function save_(p, u, S, rid) {
       var same = old ? (!blank && (r.NoActivity === 'TRUE') === noact && String(r.Value) === String(v) && String(r.ValueText || '') === tx && String(r.Remark || '') === rm) : blank;
       if (!old && blank && rm) throw E_('BAD', it.ItemName + ': ใส่ค่าหรือเลือกไม่มีกิจกรรมก่อน แล้วจึงใส่หมายเหตุได้');
       if (same) return; // ส่งซ้ำหลังเน็ตหลุด: ไม่เพิ่มแถวและไม่เพิ่มประวัติ
-      if (r && r.SourceType === HIST) throw E_('LOCKED', it.ItemName + ': เป็นข้อมูลนำเข้าย้อนหลัง แก้ไขที่นี่ไม่ได้');
       if (FUEL_ITEMS_[x.i] && (old ? r.SourceType === FUEL : inService_(cars, x.i, m).length > 0)) throw E_('LOCKED', it.ItemName + ': กรอกแยกคันในแท็บน้ำมัน ระบบรวมยอดให้เอง');
       if (r && r.Status === ST.OK) throw E_('LOCKED', it.ItemName + ': ตรวจสอบแล้ว ต้องให้ Admin ปลดล็อกก่อน');
       if ((r ? r.Revision : 0) !== (Number(x.rev) || 0)) { conflict.push(r ? recOut_(r) : { i: x.i, rev: 0 }); return; }
       var valueChange = old && ((r.NoActivity === 'TRUE') !== noact || String(r.Value) !== String(v) || String(r.ValueText || '') !== tx); if (valueChange && !why) needWhy.push(it.ItemName);
       var isOdd = false;
       if (v !== '' && v > 0) {
-        var past = all.filter(function (q) { return q.ItemID === x.i && q.Month < m && q.Status !== ST.NONE && Number(q.Value) > 0; }).sort(function (a, b) { return a.Month < b.Month ? 1 : -1; }).slice(0, 12).map(function (q) { return Number(q.Value); });
+        var past = all.filter(function (q) { return q.ItemID === x.i && q.Month < m && q.Status !== ST.NONE && Number(q.Value) > 0 && !(hist_(q) && q.Status !== ST.OK); }).sort(function (a, b) { return a.Month < b.Month ? 1 : -1; }).slice(0, 12).map(function (q) { return Number(q.Value); });
         if (past.length >= 3) { var md = median_(past); if (v > md * Number(S.ODD_HIGH) || v < md * Number(S.ODD_LOW)) { isOdd = true; odd.push({ i: x.i, nm: it.ItemName, v: v, md: md }); } }
       }
-      work.push({ it: it, r: r, v: v, tx: tx, na: noact, rm: rm, blank: blank, odd: isOdd, rm0: r ? String(r.Remark || '') : '' });
+      work.push({ it: it, r: r, v: v, tx: tx, na: noact, rm: rm, blank: blank, odd: isOdd, rm0: r ? String(r.Remark || '') : '', hist: fy < FIRST_FY || !!(old && hist_(r)) });
     });
     if (conflict.length) throw E_('CONFLICT', 'มีคนแก้ข้อมูลนี้ก่อนหน้าแล้ว ' + conflict.length + ' รายการ โหลดค่าล่าสุดก่อนบันทึก', conflict);
     if (needWhy.length) throw E_('REASON', 'แก้ข้อมูลเดิม ' + needWhy.length + ' รายการ กรุณาระบุเหตุผล', needWhy);
@@ -486,9 +489,9 @@ function save_(p, u, S, rid) {
       var o = w.r ? copy_(w.r) : { RecordID: key_(fy, m, w.it.ItemID), FiscalYear: fy, CalendarYear: +m.slice(0, 4), Month: m, ItemID: w.it.ItemID, Unit: w.it.Unit, RecordedBy: u.UserID, RecordedAt: at, Revision: 0, SourceType: 'MANUAL', NoActivity: 'FALSE', Status: ST.NONE };
       var os = o.Status, ov = valStr_(o);
       o.Value = w.v; o.ValueText = w.tx; o.NoActivity = w.na ? 'TRUE' : 'FALSE'; o.NoActivityBy = w.na ? u.UserID : ''; o.NoActivityAt = w.na ? at : ''; o.Remark = w.rm;
-      o.Status = w.blank ? ST.NONE : w.odd ? ST.PEND : w.na ? ST.NA : ST.REC;
-      o.SubmittedBy = w.odd ? u.UserID : ''; o.SubmittedAt = w.odd ? at : ''; o.VerifiedBy = ''; o.VerifiedAt = '';
-      o.SourceType = 'MANUAL'; o.SourceRef = ''; o.UpdatedBy = u.UserID; o.UpdatedAt = at; o.Revision = (Number(o.Revision) || 0) + 1;
+      o.Status = w.blank ? ST.NONE : w.odd || w.hist ? ST.PEND : w.na ? ST.NA : ST.REC;
+      o.SubmittedBy = w.odd || w.hist ? u.UserID : ''; o.SubmittedAt = w.odd || w.hist ? at : ''; o.VerifiedBy = ''; o.VerifiedAt = '';
+      o.SourceType = w.hist && !w.blank ? HIST : 'MANUAL'; o.SourceRef = w.hist && !w.blank ? 'แก้ด้วยมือ' : ''; o.UpdatedBy = u.UserID; o.UpdatedAt = at; o.Revision = (Number(o.Revision) || 0) + 1; // ข้อมูลย้อนหลังที่แก้ ต้องตรวจสอบก่อนนับ
       ops.push({ t: 'MonthlyRecords', o: o, old: w.r || null }); done.push(o); logs.push({ Action: w.r ? 'UPDATE' : 'CREATE', FiscalYear: fy, Month: m, ItemID: o.ItemID, OldValue: ov, NewValue: valStr_(o), OldStatus: os, NewStatus: o.Status, Reason: [why, w.odd ? 'ยืนยันค่าที่ต่างจากปกติ' : ''].filter(Boolean).join(' · ') });
     });
     commit_(ops, auditRows_(u, 'UPDATE', logs, rid), rid);
@@ -520,7 +523,11 @@ function commit_(ops, logs, rid) {
       });
     });
   } catch (e) {
-    ops.forEach(function (x) { // คืนทีละแถว ลองซ้ำหนึ่งครั้ง แถวหนึ่งพลาดไม่ทำให้แถวอื่นค้าง
+    Object.keys(tables).forEach(function (t) { // แถวที่เพิ่งต่อท้ายอยู่ติดกัน: ล้างทีเดียว (นำเข้าครั้งละพันแถว ล้างทีละแถวไม่ทันเวลา)
+      var A = tables[t].filter(function (x) { return !x.old && x.o._r; }), a = A.length ? A[0].o._r : 0;
+      if (A.length > 1 && A.every(function (x, i) { return x.o._r === a + i; })) try { sheet_(t).getRange(a, 1, A.length, HEADS_[t].length).clearContent(); A.forEach(function (x) { x.gone = true; }); } catch (z) { console.error('rollback ' + t + ': ' + z.message); }
+    });
+    ops.forEach(function (x) { if (x.gone) return; // คืนทีละแถว ลองซ้ำหนึ่งครั้ง แถวหนึ่งพลาดไม่ทำให้แถวอื่นค้าง
       for (var n = 0; n < 2; n++) try { if (x.old) updates_(x.t, [x.old]); else if (x.o._r) sheet_(x.t).getRange(x.o._r, 1, 1, HEADS_[x.t].length).clearContent(); break; } catch (z) { console.error('rollback ' + x.t + ' แถว ' + (x.o._r || '') + ': ' + z.message); }
     });
     try {
@@ -528,6 +535,65 @@ function commit_(ops, logs, rid) {
     } catch (x) { console.error('rollback: ' + x.message); }
     throw e;
   }
+}
+/* ---------- นำเข้าไฟล์ Excel แบบ V7 ----------
+ * หน้าเว็บอ่านไฟล์ในเครื่องผู้ใช้ ส่งมาเฉพาะค่าตัวเลข ไม่ส่งตัวไฟล์ · ทุกค่าที่นำเข้าเป็น "รอตรวจสอบ" และยังไม่นับในผล */
+/** ลองคำนวณค่าจากไฟล์โดยไม่บันทึก: { m0, n, d: { รหัส: [ค่า n เดือน หรือ null] } } */
+function importCheck_(p, u, S) {
+  var m0 = String(p.m0 || ''), n = Number(p.n), d = p.d; if (!isMonth_(m0) || !(n >= 1 && n <= 60) || n !== Math.floor(n) || !d || typeof d !== 'object' || Array.isArray(d)) throw E_('BAD', 'รูปแบบข้อมูลไม่ถูกต้อง');
+  var months = [], y = +m0.slice(0, 4), k = +m0.slice(5, 7); for (var j = 0; j < n; j++) { months.push(y + '-' + ('0' + k).slice(-2)); if (++k > 12) { k = 1; y++; } }
+  var master = master_(), at = {}, inM = {}, mm = {}; months.forEach(function (m, i) { at[m] = i; inM[m] = 1; }); master.forEach(function (i) { mm[i.ItemID] = i; });
+  Object.keys(d).forEach(function (id) {
+    if (!Object.prototype.hasOwnProperty.call(mm, id) || !Array.isArray(d[id]) || d[id].length !== n) throw E_('BAD', 'รูปแบบข้อมูลไม่ถูกต้อง');
+    d[id].forEach(function (v) { if (v === null || (mm[id].InputType === 'list' ? typeof v === 'string' && v.length < 60 : typeof v === 'number' && isFinite(v) && Math.abs(v) <= 1e12)) return; throw E_('BAD', 'รูปแบบข้อมูลไม่ถูกต้อง'); });
+  });
+  var types = animalTypes_('V7'), get = function (id, m) { // แบบเดียวกับ V7: ช่องว่างนับเป็น 0 ใช้เทียบกับสรุปในไฟล์เท่านั้น
+    var v = Object.prototype.hasOwnProperty.call(d, id) ? d[id][at[m]] : null; if (v === null || (typeof v === 'string' && types.indexOf(v) < 0)) return { s: 'N' };
+    return typeof v === 'string' ? { s: 'V', v: 0, t: v } : { s: 'V', v: v, t: '' };
+  };
+  var ef = efMap_('V7'), cut = function (c) { return { s: [c.scope['1'], c.scope['2'], c.scope['3']], e: c.emission }; }, cal = {};
+  months.forEach(function (m) { (cal[+m.slice(0, 4) + 543] = cal[+m.slice(0, 4) + 543] || []).push(m); });
+  var past = {}, cur = []; records_().forEach(function (r) {
+    if (r.Status === ST.NONE && !inM[r.Month]) return; if (r.Status !== ST.NONE && Number(r.Value) > 0 && r.SourceType !== FUEL && !(hist_(r) && r.Status !== ST.OK)) (past[r.ItemID] = past[r.ItemID] || []).push(Number(r.Value));
+    if (inM[r.Month]) cur.push({ m: r.Month, i: r.ItemID, v: r.Value === '' ? null : Number(r.Value), tx: String(r.ValueText || ''), st: r.Status, na: r.NoActivity === 'TRUE', src: r.SourceType, rev: r.Revision });
+  });
+  var med = {}; Object.keys(past).forEach(function (id) { if (past[id].length >= 3) med[id] = median_(past[id]); });
+  return {
+    months: months.map(function (m) { return { m: m, fy: fyOf_(m), open: monthOpen_(m, S), c: cut(calcPeriod_(master, [m], get, ef)) }; }),
+    cal: Object.keys(cal).map(function (y) { var c = cut(calcPeriod_(master, cal[y], get, ef)); c.y = Number(y); c.n = cal[y].length; return c; }),
+    cur: cur, med: med, na: Object.keys(naMap_(read_('ItemYearStatus'))), years: read_('FiscalYears').map(function (y) { return Number(y.FiscalYear); })
+  };
+}
+/** บันทึกหนึ่งปีงบต่อครั้ง: { imp, name, hash, fy, list: [{ m, i, v | tx, rev, rep, cell, orig, why }] } · ส่งซ้ำด้วยรหัสเดิมไม่บันทึกซ้ำ */
+function importSave_(p, u, S, rid) {
+  var fy = Number(p.fy), imp = String(p.imp || ''), name = text_(p.name, 120), hash = String(p.hash || ''); if (!/^[0-9a-f]{12}$/.test(imp) || !/^[0-9a-f]{64}$/.test(hash) || fy !== Math.floor(fy) || !(fy >= OLD_FY)) throw E_('BAD', 'รูปแบบข้อมูลไม่ถูกต้อง');
+  var list = listIn_(p, 1100), key = imp + '-' + fy;
+  return withLock_(function () {
+    var done = read_('ImportLogs').filter(function (r) { return r.ImportID === key; })[0]; if (done) return { saved: Number(done.Imported), same: Number(done.Skipped), again: true };
+    openYear_(fy); var mm = {}, by = {}, na = naMap_(read_('ItemYearStatus')), cars = vehicles_(), types = animalTypes_('V7'), at = nowIso_(), seen = {}, ops = [], logs = [], conflict = [], same = 0, flagged = 0;
+    read_('ActivityMaster').forEach(function (i) { mm[i.ItemID] = i; }); records_().forEach(function (r) { by[r.RecordID] = r; });
+    list.forEach(function (x) {
+      var m = String(x.m || ''), it = Object.prototype.hasOwnProperty.call(mm, x.i) ? mm[x.i] : null; if (!isMonth_(m) || fyOf_(m) !== fy) throw E_('BAD', 'เดือนไม่ตรงกับปีงบประมาณ'); if (!monthOpen_(m, S)) throw E_('EARLY', 'มีเดือนที่ยังไม่สิ้นสุด จึงยังนำเข้าไม่ได้');
+      if (!it || !truthy_(it.Active) || it.InputType === 'auto') throw E_('BAD', 'ไม่พบรายการ ' + text_(x.i, 30)); var k = key_(fy, m, x.i), r = by[k], v = '', tx = ''; if (seen[k]) throw E_('BAD', 'มีรายการซ้ำในคำขอ'); seen[k] = 1;
+      if (na[fy + '|' + x.i]) throw E_('BAD', it.ItemName + ': ปีนี้อนุมัติแล้วว่าไม่เกี่ยวข้อง');
+      if (it.InputType === 'list') { tx = text_(x.tx, 40); if (types.indexOf(tx) < 0) throw E_('BAD', it.ItemName + ': เลือกจากรายการเท่านั้น'); } else { if (typeof x.v !== 'number') throw E_('BAD', it.ItemName + ': ไม่มีตัวเลข'); v = numIn_(x.v, it.ItemName); }
+      var live = r && r.Status !== ST.NONE; if (live && !tx && (r.NoActivity === 'TRUE' ? v === 0 : r.Value !== '' && Number(r.Value) === v) || live && tx && String(r.ValueText) === tx) { same++; return; }
+      if (FUEL_ITEMS_[x.i] && (live ? r.SourceType === FUEL : inService_(cars, x.i, m).length > 0)) throw E_('LOCKED', it.ItemName + ': เดือนนี้กรอกแยกคันในแท็บน้ำมัน');
+      if (live && r.Status === ST.OK) throw E_('LOCKED', it.ItemName + ': ตรวจสอบแล้ว ต้องให้ Admin ปลดล็อกก่อน');
+      if ((r ? r.Revision : 0) !== (Number(x.rev) || 0) || (live && x.rep !== true)) { conflict.push(k); return; }
+      var o = live || r ? copy_(r) : { RecordID: k, FiscalYear: fy, CalendarYear: +m.slice(0, 4), Month: m, ItemID: it.ItemID, Unit: it.Unit, Revision: 0, Status: ST.NONE, Value: '' }, os = o.Status, ov = valStr_(o), cell = text_(x.cell, 60), why = text_(x.why, 300);
+      ['NoActivityBy', 'NoActivityAt', 'VerifiedBy', 'VerifiedAt', 'UnlockedBy', 'UnlockReason'].forEach(function (h) { o[h] = ''; });
+      if (!live) { o.RecordedBy = u.UserID; o.RecordedAt = at; } o.Value = v; o.ValueText = tx; o.NoActivity = 'FALSE'; o.Status = ST.PEND; o.SubmittedBy = u.UserID; o.SubmittedAt = at; o.UpdatedBy = u.UserID; o.UpdatedAt = at; o.Remark = why; o.SourceType = HIST; o.SourceRef = key + ' ' + cell; o.Revision = (Number(o.Revision) || 0) + 1;
+      ops.push({ t: 'MonthlyRecords', o: o, old: r || null });
+      if (live) logs.push({ Action: 'IMPORT_REPLACE', FiscalYear: fy, Month: m, ItemID: it.ItemID, OldValue: ov, NewValue: valStr_(o), OldStatus: os, NewStatus: o.Status, Reason: 'นำเข้าจาก ' + name });
+      if (why) { flagged++; ops.push({ t: 'HistoricalRaw', o: { Key: key + '|' + m + '|' + it.ItemID, ImportID: key, SourceSheet: it.SourceSheet, SourceCell: cell, ItemID: it.ItemID, Month: m, OriginalValue: text_(x.orig === undefined ? tx || v : x.orig, 60), ProposedValue: String(tx || v), Reason: why }, old: null }); }
+    });
+    if (conflict.length) throw E_('CONFLICT', 'มีคนบันทึก ' + conflict.length + ' ช่องหลังจากที่ตรวจไฟล์ เลือกไฟล์ใหม่แล้วตรวจอีกครั้ง');
+    var n = ops.filter(function (x) { return x.t === 'MonthlyRecords'; }).length;
+    ops.push({ t: 'ImportLogs', o: { ImportID: key, SourceName: name, FileHash: hash, MappingVersion: 'V7', ImportedBy: u.UserID, ImportedAt: at, RowsRead: list.length, Imported: n, Flagged: flagged, Skipped: same, Status: 'DONE' }, old: null });
+    logs.push({ Action: 'IMPORT', FiscalYear: fy, NewValue: n + ' ค่า', NewStatus: ST.PEND, Reason: name + ' (' + key + ')' });
+    commit_(ops, auditRows_(u, 'IMPORT', logs, rid), rid); return { saved: n, same: same };
+  });
 }
 /** เปลี่ยนสถานะหลายรายการ: list = [{ m, i, rev }] */
 function changeStatus_(p, u, rid, action, from, fn, why, did) {
@@ -537,7 +603,7 @@ function changeStatus_(p, u, rid, action, from, fn, why, did) {
     var yrs = {}; list.forEach(function (x) { if (isMonth_(x.m)) yrs[fyOf_(x.m)] = 1; }); Object.keys(yrs).forEach(openYear_);
     list.forEach(function (x) {
       if (!isMonth_(x.m)) throw E_('BAD', 'เดือนไม่ถูกต้อง'); var k = key_(fyOf_(x.m), x.m, x.i), r = by[k]; if (seen[k]) return; seen[k] = 1;
-      if (!r || r.SourceType === HIST) throw E_('BAD', 'ไม่พบข้อมูลที่เลือก');
+      if (!r) throw E_('BAD', 'ไม่พบข้อมูลที่เลือก');
       if (r.Revision === Number(x.rev) + 1 && did(r)) { done.push(r); return; } // ส่งซ้ำหลังเน็ตหลุด: ทำไปแล้ว
       if (r.Revision !== Number(x.rev)) throw E_('CONFLICT', 'ข้อมูลเปลี่ยนหลังจากที่เปิดหน้านี้ โหลดใหม่แล้วตรวจอีกครั้ง', [recOut_(r)]);
       if (from.indexOf(r.Status) < 0) throw E_('BAD', 'บางรายการอยู่ในสถานะที่ทำขั้นนี้ไม่ได้ โหลดหน้าใหม่');
@@ -549,7 +615,7 @@ function changeStatus_(p, u, rid, action, from, fn, why, did) {
 }
 function submit_(p, u, S, rid) { return changeStatus_(p, u, rid, 'SUBMIT', [ST.REC, ST.NA], function (o, at) { o.Status = ST.PEND; o.SubmittedBy = u.UserID; o.SubmittedAt = at; }, '', function (r) { return r.Status === ST.PEND && r.SubmittedBy === u.UserID; }); }
 function verify_(p, u, S, rid) { return changeStatus_(p, u, rid, 'VERIFY', [ST.REC, ST.NA, ST.PEND], function (o, at) { o.Status = ST.OK; o.VerifiedBy = u.UserID; o.VerifiedAt = at; o.UnlockedBy = ''; o.UnlockReason = ''; }, '', function (r) { return r.Status === ST.OK && r.VerifiedBy === u.UserID; }); }
-function unlock_(p, u, S, rid) { var why = reason_(p.reason, true); return changeStatus_(p, u, rid, 'UNLOCK', [ST.OK], function (o) { o.Status = o.NoActivity === 'TRUE' ? ST.NA : ST.REC; o.VerifiedBy = ''; o.VerifiedAt = ''; o.UnlockedBy = u.UserID; o.UnlockReason = why; }, why, function (r) { return (r.Status === ST.REC || r.Status === ST.NA) && r.UnlockedBy === u.UserID && r.UnlockReason === why; }); }
+function unlock_(p, u, S, rid) { var why = reason_(p.reason, true); return changeStatus_(p, u, rid, 'UNLOCK', [ST.OK], function (o) { o.Status = hist_(o) ? ST.PEND : o.NoActivity === 'TRUE' ? ST.NA : ST.REC; o.VerifiedBy = ''; o.VerifiedAt = ''; o.UnlockedBy = u.UserID; o.UnlockReason = why; }, why, function (r) { return (r.Status === ST.REC || r.Status === ST.NA || r.Status === ST.PEND) && r.UnlockedBy === u.UserID && r.UnlockReason === why; }); }
 
 /* ---------- แท็บน้ำมัน: กรอกแยกคัน แล้วรวมเข้า Scope 1 ให้เอง ---------- */
 function vehicles_() { return read_('Vehicles').map(function (c) { c.Revision = Number(c.Revision) || 0; c.StartMonth = String(c.StartMonth); c.EndMonth = String(c.EndMonth || ''); return c; }).sort(function (a, b) { return a.SortOrder - b.SortOrder; }); }
@@ -683,7 +749,7 @@ function naBlock_(fy) {
   };
 }
 function naPropose_(p, u, S, rid) {
-  var fy = Number(p.fy), why = reason_(p.reason, true), list = listIn_(p); if (!(fy >= FIRST_FY)) throw E_('BAD', 'ปีงบประมาณไม่ถูกต้อง');
+  var fy = Number(p.fy), why = reason_(p.reason, true), list = listIn_(p); if (!(fy >= OLD_FY)) throw E_('BAD', 'ปีงบประมาณไม่ถูกต้อง');
   return withLock_(function () {
     openYear_(fy); var mm = {}, cur = {}, ops = [], logs = [], at = nowIso_(), chk = naBlock_(fy);
     read_('ActivityMaster').forEach(function (i) { mm[i.ItemID] = i; }); read_('ItemYearStatus').forEach(function (r) { cur[r.Key] = r; });
@@ -698,7 +764,7 @@ function naPropose_(p, u, S, rid) {
 }
 /** Admin: ok=true อนุมัติ, ok=false ไม่อนุมัติหรือยกเลิกที่เคยอนุมัติ (ต้องมีเหตุผล) */
 function naDecide_(p, u, S, rid) {
-  var fy = Number(p.fy), list = listIn_(p), yes = p.yes === true, note = reason_(p.reason, !yes); if (!(fy >= FIRST_FY)) throw E_('BAD', 'ปีงบประมาณไม่ถูกต้อง');
+  var fy = Number(p.fy), list = listIn_(p), yes = p.yes === true, note = reason_(p.reason, !yes); if (!(fy >= OLD_FY)) throw E_('BAD', 'ปีงบประมาณไม่ถูกต้อง');
   return withLock_(function () {
     openYear_(fy); var cur = {}, nm = {}, seen = {}, ops = [], logs = [], at = nowIso_(), chk = yes ? naBlock_(fy) : null, to = yes ? 'APPROVED' : 'REJECTED';
     read_('ItemYearStatus').forEach(function (r) { cur[r.Key] = r; }); read_('ActivityMaster').forEach(function (i) { nm[i.ItemID] = i.ItemName; });

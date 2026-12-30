@@ -59,7 +59,7 @@ function calcLine_(line, months, get, ef) {
     case 'SOLAR_METER': // Solar cell!D23
       each(function (m) {
         r = get(id, m); if (!r) return null; if (r.s === 'X') return undefined;
-        var g = ef(id, 'GRID'); return calcNum_(r) * g - calcNum_(get(id.replace('-KWH', '-USE'), m)) * g;
+        var g = ef(id, 'GRID'), use = get(id.replace('-KWH', '-USE'), m); if (!use && calcNum_(r)) return null; return calcNum_(r) * g - calcNum_(use) * g; // ยังไม่รู้ไฟที่ใช้เอง: ห้ามนับว่าลดได้เต็ม
       });
       break;
     case 'SOLAR_NOMETER': // Solar cell!D24 · ถ้ามีมิเตอร์แล้ว ไม่หักไฟที่ใช้ซ้ำอีกรอบ (V7 หักทั้งสองแถว)
@@ -67,6 +67,7 @@ function calcLine_(line, months, get, ef) {
         var w = get(id, m), p = get(id.replace('-WATT', '-PANEL'), m), d = get(id.replace('-WATT', '-DAYS'), m), k = get(id.replace('-WATT', '-KWH'), m);
         if (!w || !p || !d) return null; if (w.s === 'X') return undefined;
         var gross = calcNum_(w) / 1000 * calcNum_(p) * calcNum_(d) * ef(id, 'GRID') * ef(id, 'HOURS'); if (!gross) return 0;
+        if (!(k && k.s === 'V') && !get(id.replace('-WATT', '-USE'), m)) return null;
         return gross - (k && k.s === 'V' ? 0 : calcNum_(get(id.replace('-WATT', '-USE'), m)) * ef(id, 'GRID'));
       });
       break;
