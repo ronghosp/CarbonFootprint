@@ -4,7 +4,7 @@
  * ไม่มีอีเมล รหัสชีต หรือค่าลับในไฟล์นี้: ค่าลับสร้างเองและเก็บใน Script Properties
  * ทุกคำสั่งตรวจ token และบทบาทจากชีต Users ใหม่ทุกครั้ง ไม่เชื่อบทบาทที่หน้าเว็บส่งมา
  */
-var VER = '0.3.1';
+var VER = '0.4.0';
 var TZ = 'Asia/Bangkok';
 
 /* ---------- โครงตาราง ---------- */
@@ -316,6 +316,7 @@ var ROUTES_ = {
   otpSend: { open: true, fn: otpSend_ }, otpVerify: { open: true, fn: otpVerify_ }, pinLogin: { open: true, fn: pinLogin_ }, devForget: { open: true, fn: devForget_ },
   devAdd: { roles: ALL_, fn: devAdd_ },
   logout: { roles: ALL_, fn: logout_ }, load: { roles: ALL_, fn: load_ },
+  exportData: { roles: ALL_, fn: exportData_ }, exportDone: { roles: ALL_, fn: exportDone_ },
   importCheck: { roles: AE_, fn: importCheck_ }, importSave: { roles: AE_, fn: importSave_ },
   save: { roles: AE_, fn: save_ }, submit: { roles: AE_, fn: submit_ }, naPropose: { roles: AE_, fn: naPropose_ },
   fuelSave: { roles: AE_, fn: fuelSave_ }, vehicleSave: { roles: AE_, fn: vehicleSave_ }, photoSave: { roles: AE_, fn: photoSave_ }, photos: { roles: ALL_, fn: photos_ },
@@ -406,23 +407,27 @@ function recOut_(r) {
 function load_(p, u, S) {
   var years = ensureYears_(read_('FiscalYears')), fy = Number(p.fy) || Math.max(fyOf_(prevMonth_(thisMonth_())), FIRST_FY);
   var yr = years.filter(function (y) { return Number(y.FiscalYear) === fy; })[0]; if (!yr) throw E_('BAD', 'ยังไม่มีปีงบประมาณนี้');
-  var master = master_(), iy = read_('ItemYearStatus'), na = naMap_(iy), hw = {}, recs = records_().filter(function (r) { if (hist_(r) && r.Status === ST.PEND) hw[r.FiscalYear] = (hw[r.FiscalYear] || 0) + 1; return r.FiscalYear === fy; }), by = {};
+  var master = master_(), iy = read_('ItemYearStatus'), na = naMap_(iy), hw = {}, all = records_(), recs = all.filter(function (r) { if (hist_(r) && r.Status === ST.PEND) hw[r.FiscalYear] = (hw[r.FiscalYear] || 0) + 1; return r.FiscalYear === fy; }), by = {};
   recs.forEach(function (r) { by[r.Month + '|' + r.ItemID] = r; });
-  var months = fyMonths_(fy), set = String(yr.EFSet), ef = efMap_(set), off = {}, get = getter_(recs, na, off), live = master.filter(function (i) { return truthy_(i.Active); }), names = {};
-  master.forEach(function (i) { if (!truthy_(i.Active)) off[i.ItemID] = 1; });
+  var months = fyMonths_(fy), set = String(yr.EFSet), names = {};
   read_('Users').forEach(function (x) { names[x.UserID] = String(x.Name); }); // ส่งเฉพาะชื่อ ไม่ส่งอีเมล
-  var open = months.filter(function (m) { return monthOpen_(m, S); });
   return {
-    me: meOut_(u), pin: DEV_DAYS, imp: true, hw: hw, now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
+    me: meOut_(u), pin: DEV_DAYS, imp: true, xp: true, bk: backup_(all), hw: hw, now: nowIso_(), fy: fy, years: years.map(function (y) { return { fy: Number(y.FiscalYear), st: String(y.Status), ef: String(y.EFSet) }; }).sort(function (a, b) { return b.fy - a.fy; }), efSet: set,
     months: months.map(function (m) { var c = completeness_(master, by, na, fy, m, S); c.m = m; c.open = monthOpen_(m, S); c.due = dueDate_(m, S); return c; }),
     items: master.map(function (i) { return { id: i.ItemID, sc: String(i.Scope), cat: i.Category, nm: i.ItemName, un: i.Unit, ty: i.InputType, rq: truthy_(i.Required), ac: truthy_(i.Active), rule: i.RuleType, ow: i.OwnerUnit, au: i.AutoSource, ds: i.Description, sh: i.SourceSheet, cell: i.SourceCell, sug: truthy_(i.SuggestNA) }; }),
     types: animalTypes_(set), iy: iy.filter(function (r) { return Number(r.FiscalYear) === fy; }).map(function (r) { return { i: r.ItemID, st: r.State, why: String(r.Reason), pb: r.ProposedBy, db: r.DecidedBy, note: String(r.DecisionNote || '') }; }),
     cars: vehicles_().filter(function (c) { return c.EndMonth !== VOID; }).map(carOut_), fuel: fuels_().filter(function (r) { return r.FiscalYear === fy && (r.Value !== '' || r.Revision); }).map(fuelOut_), fuelItems: FUEL_ITEMS_,
     recs: recs.filter(function (r) { return r.Status !== ST.NONE || r.Revision; }).map(recOut_), names: names,
-    calc: { months: months.map(function (m) { return monthOpen_(m, S) ? calcPeriod_(live, [m], get, ef) : null; }), total: calcPeriod_(live, open, get, ef), n: open.length },
+    calc: fyCalc_(master, recs, na, months, set, S),
     ef: read_('EmissionFactors').map(function (e) { return { set: e.EFSet, i: e.ItemID, c: e.Component, v: Number(e.Value), ex: String(e.Expression), un: e.Unit, src: e.Source, ver: e.SourceVersion, cell: e.SourceCell, fr: String(e.EffectiveFrom), note: String(e.Note) }; }),
     set: S, setDef: u.Role === 'ADMIN' ? SETTINGS_.map(function (s) { return { k: s[0], ty: s[2], d: s[3] }; }) : []
   };
+}
+/** ผลคำนวณของปีงบ: หน้าผลคำนวณและไฟล์ Excel ใช้ตัวเดียวกัน */
+function fyCalc_(master, recs, na, months, set, S) {
+  var off = {}, ef = efMap_(set), get = getter_(recs, na, off), live = master.filter(function (i) { return truthy_(i.Active); }), open = months.filter(function (m) { return monthOpen_(m, S); });
+  master.forEach(function (i) { if (!truthy_(i.Active)) off[i.ItemID] = 1; });
+  return { months: months.map(function (m) { return monthOpen_(m, S) ? calcPeriod_(live, [m], get, ef) : null; }), total: calcPeriod_(live, open, get, ef), n: open.length };
 }
 function prevMonth_(m) { var y = +m.slice(0, 4), k = +m.slice(5, 7) - 1; if (!k) { k = 12; y--; } return y + '-' + ('0' + k).slice(-2); }
 function animalTypes_(set) { return read_('EmissionFactors').filter(function (e) { return e.EFSet === set && e.ItemID === 'RD-ANIM-FOOD' && String(e.Component).slice(0, 2) === 'T:'; }).map(function (e) { return String(e.Component).slice(2); }); }
@@ -535,6 +540,43 @@ function commit_(ops, logs, rid) {
     } catch (x) { console.error('rollback: ' + x.message); }
     throw e;
   }
+}
+/* ---------- บันทึกเป็น Excel แบบ V7 ----------
+ * หลังบ้านส่งข้อมูล หน้าเว็บประกอบไฟล์ในเครื่องผู้ใช้ · แม่แบบมี 36 เดือน (3 ปีปฏิทิน) จึงเลื่อนปีให้ครอบปีงบที่เลือก */
+var BACKUP_ = 'BACKUP';
+/** การสำรองของเดือนนี้: เตือนตั้งแต่วันที่ 1 จนมีคนบันทึกไฟล์ปีงบปัจจุบัน */
+function backup_(recs) {
+  var m = thisMonth_(), r = read_('NotificationLogs').filter(function (x) { return x.Key === BACKUP_ + '|' + m; })[0];
+  return { m: m, fy: backupFy_(), any: recs.some(function (x) { return x.Status !== ST.NONE; }), by: r ? r.UserID : '', at: r ? String(r.SentAt) : '' };
+}
+function backupFy_(m) { return Math.max(fyOf_(prevMonth_(m || thisMonth_())), FIRST_FY); }
+function exportYear_(p) { var fy = Number(p.fy), yr = read_('FiscalYears').filter(function (y) { return Number(y.FiscalYear) === fy; })[0]; if (!yr) throw E_('BAD', 'ยังไม่มีปีงบประมาณนี้'); return yr; }
+function exportData_(p, u, S) {
+  var yr = exportYear_(p), fy = Number(yr.FiscalYear), all = records_(), first = OLD_FY, months = [], inW = {}, names = {}, by = {};
+  all.forEach(function (r) { if (r.Status !== ST.NONE && isMonth_(r.Month)) first = Math.min(first, +r.Month.slice(0, 4) + 543); });
+  var y0 = Math.max(fy - 2, first); // ปีแรกในไฟล์ ไม่เก่ากว่าข้อมูลที่มี และไม่ทิ้งเดือนใดของปีงบที่เลือก
+  for (var y = y0; y < y0 + 3; y++) for (var k = 1; k <= 12; k++) { var m = (y - 543) + '-' + ('0' + k).slice(-2); months.push(m); inW[m] = 1; }
+  var master = master_(), na = naMap_(read_('ItemYearStatus')), recs = all.filter(function (r) { return inW[r.Month] && r.Status !== ST.NONE; });
+  recs.forEach(function (r) { by[r.Month + '|' + r.ItemID] = r; }); read_('Users').forEach(function (x) { names[x.UserID] = String(x.Name); });
+  var types = animalTypes_('V7'), get = function (id, m) { // แบบ V7: ช่องว่างนับเป็น 0 และรวมค่าที่รอตรวจ ใช้ตรวจว่าสูตรในไฟล์ให้ยอดเท่ากัน
+    var r = by[m + '|' + id]; if (!r || na[fyOf_(m) + '|' + id] || r.NoActivity === 'TRUE') return { s: 'N' }; var t = String(r.ValueText || ''); return { s: 'V', v: r.Value === '' ? 0 : Number(r.Value), t: types.indexOf(t) < 0 ? '' : t };
+  }, ef = efMap_('V7'), strict = function (id, m) { if (na[fyOf_(m) + '|' + id] || off[id]) return { s: 'X' }; return by[m + '|' + id] ? get(id, m) : null; }, off = {}, live = master.filter(function (i) { return truthy_(i.Active); }), full = function (j, n) { return calcPeriod_(live, months.slice(j * 12, j * 12 + n), strict, ef).complete; };
+  master.forEach(function (i) { if (!truthy_(i.Active)) off[i.ItemID] = 1; });
+  return {
+    bm: thisMonth_(), full: { y: full(0, 12) && full(2, 12), five: full(0, 5) && full(2, 5) }, // ร้อยละที่ลดลงใน V7 แสดงได้เมื่อปีแรกและปีที่สามครบเท่านั้น
+    fy: fy, y0: y0, months: months, now: nowIso_(), who: String(u.Name), names: names, naKeys: Object.keys(na), recs: recs.map(recOut_),
+    calc: fyCalc_(master, all.filter(function (r) { return r.FiscalYear === fy; }), na, fyMonths_(fy), String(yr.EFSet), S), efSet: String(yr.EFSet), open: fyMonths_(fy).map(function (m) { return monthOpen_(m, S); }),
+    cal: [0, 1, 2].map(function (j) { var c = calcPeriod_(master, months.slice(j * 12, j * 12 + 12), get, ef); return [c.scope['1'], c.scope['2'], c.scope['3']]; }),
+    cars: vehicles_().filter(function (c) { return c.EndMonth !== VOID; }).map(carOut_), fuel: fuels_().filter(function (r) { return r.FiscalYear === fy && (r.Value !== '' || r.NoUse === 'TRUE'); }).map(fuelOut_)
+  };
+}
+/** หน้าเว็บสร้างไฟล์เสร็จแล้ว: ลงประวัติ และถ้าเป็นปีงบปัจจุบัน นับเป็นการสำรองของเดือนนี้ */
+function exportDone_(p, u, S, rid) {
+  var fy = Number(exportYear_(p).FiscalYear), m = p.m === prevMonth_(thisMonth_()) ? p.m : thisMonth_(), key = BACKUP_ + '|' + m, isBk = fy === backupFy_(m) && u.Role !== 'VIEWER';
+  withLock_(function () {
+    var logs = auditRows_(u, 'EXPORT', [{ FiscalYear: fy, NewValue: isBk ? 'สำรองเดือน ' + m : '' }], rid);
+    if (isBk && !read_('NotificationLogs').some(function (x) { return x.Key === key; })) commit_([{ t: 'NotificationLogs', o: { Key: key, SentAt: nowIso_(), Kind: BACKUP_, Month: m, UserID: u.UserID, Result: 'SAVED' }, old: null }], logs, rid); else append_('AuditLogs', logs);
+  }); return { bk: backup_(records_()) };
 }
 /* ---------- นำเข้าไฟล์ Excel แบบ V7 ----------
  * หน้าเว็บอ่านไฟล์ในเครื่องผู้ใช้ ส่งมาเฉพาะค่าตัวเลข ไม่ส่งตัวไฟล์ · ทุกค่าที่นำเข้าเป็น "รอตรวจสอบ" และยังไม่นับในผล */

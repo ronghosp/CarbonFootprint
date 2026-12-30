@@ -2,7 +2,7 @@
  * หน้าเว็บมีไว้แสดงผลและกรอกเท่านั้น: สิทธิ์ สถานะ และการคำนวณทั้งหมดตัดสินที่หลังบ้าน */
 (function () {
 'use strict';
-var WEB = '0.3.1';
+var WEB = '0.4.0';
 var $ = function (id) { return document.getElementById(id); };
 var MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 var MONL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -10,10 +10,10 @@ var ROLE = { ADMIN: 'Admin', ENV: 'เจ้าหน้าที่ ENV', VIEWE
 var STX = { NOT_RECORDED: ['ยังไม่บันทึก', 't-none'], RECORDED: ['บันทึกแล้ว', 't-rec'], NO_ACTIVITY: ['ไม่มีกิจกรรม', 't-na'], PENDING_REVIEW: ['รอตรวจสอบ', 't-pend'], VERIFIED: ['ตรวจสอบแล้ว', 't-ok'] };
 var TABS = [['1', 'Scope 1'], ['2', 'Scope 2'], ['3', 'Scope 3'], ['Reduction', 'กิจกรรมลดโลกร้อน'], ['Removal', 'การดูดกลับ']];
 var FNAME = { 'S1-DIESEL-MB': 'ดีเซล', 'S1-BENZ-MB': 'เบนซิน / แก๊สโซฮอล', 'S1-CNG': 'CNG', 'S1-DIESEL-ST': 'ดีเซล', 'S1-BENZ-ST': 'เบนซิน' };
-var ACT = { CREATE: 'บันทึกใหม่', UPDATE: 'แก้ไข', SUBMIT: 'ส่งตรวจ', VERIFY: 'ตรวจแล้ว', UNLOCK: 'ปลดล็อก', NA_PROPOSE: 'เสนอไม่เกี่ยวข้อง', NA_DECIDE: 'พิจารณารายการ', LOGIN: 'เข้าระบบด้วยรหัสเมล', LOGIN_PIN: 'เข้าระบบด้วย PIN', PIN_BAD: 'ใส่ PIN ผิด', PIN_LOCK: 'ใส่ PIN ผิดครบ', DEV_ADD: 'ตั้ง PIN จำเครื่อง', DEV_FORGET: 'เลิกจำเครื่อง', OTP_LOCK: 'ใส่รหัสผิดครบ', OTP_BAD: 'ใส่รหัสผิด', LOGOUT: 'ออกจากระบบ', VEHICLE_VOID: 'เอาการ์ดออก', DENIED: 'ถูกปฏิเสธสิทธิ์', IMPORT: 'นำเข้า Excel', IMPORT_REPLACE: 'แทนที่ด้วยไฟล์', FUEL_CREATE: 'บันทึกน้ำมัน', FUEL_UPDATE: 'แก้น้ำมัน', FUEL_SUM: 'รวมยอดน้ำมัน', VEHICLE_CREATE: 'เพิ่มรถ/เครื่อง', VEHICLE_UPDATE: 'แก้การ์ดรถ', PHOTO_SAVE: 'ใส่รูป', PHOTO_REMOVE: 'เอารูปออก', USER_CREATE: 'เพิ่มผู้ใช้', USER_UPDATE: 'แก้ผู้ใช้', ITEM_UPDATE: 'แก้รายการ', SETTING: 'ตั้งค่า', YEAR_ADD: 'เปิดปีงบ', ROLLBACK: 'คืนค่าเดิม' };
+var ACT = { CREATE: 'บันทึกใหม่', UPDATE: 'แก้ไข', SUBMIT: 'ส่งตรวจ', VERIFY: 'ตรวจแล้ว', UNLOCK: 'ปลดล็อก', NA_PROPOSE: 'เสนอไม่เกี่ยวข้อง', NA_DECIDE: 'พิจารณารายการ', LOGIN: 'เข้าระบบด้วยรหัสเมล', LOGIN_PIN: 'เข้าระบบด้วย PIN', PIN_BAD: 'ใส่ PIN ผิด', PIN_LOCK: 'ใส่ PIN ผิดครบ', DEV_ADD: 'ตั้ง PIN จำเครื่อง', DEV_FORGET: 'เลิกจำเครื่อง', OTP_LOCK: 'ใส่รหัสผิดครบ', OTP_BAD: 'ใส่รหัสผิด', LOGOUT: 'ออกจากระบบ', EXPORT: 'บันทึกเป็น Excel', VEHICLE_VOID: 'เอาการ์ดออก', DENIED: 'ถูกปฏิเสธสิทธิ์', IMPORT: 'นำเข้า Excel', IMPORT_REPLACE: 'แทนที่ด้วยไฟล์', FUEL_CREATE: 'บันทึกน้ำมัน', FUEL_UPDATE: 'แก้น้ำมัน', FUEL_SUM: 'รวมยอดน้ำมัน', VEHICLE_CREATE: 'เพิ่มรถ/เครื่อง', VEHICLE_UPDATE: 'แก้การ์ดรถ', PHOTO_SAVE: 'ใส่รูป', PHOTO_REMOVE: 'เอารูปออก', USER_CREATE: 'เพิ่มผู้ใช้', USER_UPDATE: 'แก้ผู้ใช้', ITEM_UPDATE: 'แก้รายการ', SETTING: 'ตั้งค่า', YEAR_ADD: 'เปิดปีงบ', ROLLBACK: 'คืนค่าเดิม' };
 
 var token = null, D = null, page = 'home', month = null, tab = '1', onlyMissing = false, focusItem = null, busy = 0, seq = 0;
-var draft = {}, fdraft = {}, photos = {}, aux = {}, email = '', step = 1, otp = {}, keep = true, lastMe = '', failed = false, imp = null, sel = {}, menu = false;
+var draft = {}, fdraft = {}, photos = {}, aux = {}, email = '', step = 1, otp = {}, keep = true, lastMe = '', failed = false, imp = null, sel = {}, menu = false, xp = {}, tplBuf = null;
 
 /* ---------- เครื่องมือ ---------- */
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -59,7 +59,7 @@ function paintBusy() { document.querySelectorAll('[data-busy]').forEach(function
 function load(fy, after) {
   var my = ++seq;
   return call({ a: 'load', fy: fy || (D && D.fy) || undefined }).then(function (r) {
-    if (my !== seq) return; var first = !D || D.fy !== r.fy; D = r; lastMe = r.me.id; D.by = {}; D.recs.forEach(function (x) { D.by[x.m + '|' + x.i] = x; }); D.item = {}; var dup = {}; D.items.forEach(function (x) { D.item[x.id] = x; dup[x.nm] = (dup[x.nm] || 0) + 1; });
+    if (my !== seq) return; var first = !D || D.fy !== r.fy; D = r; if (xp.bk && r.bk && xp.bk.m === r.bk.m && !r.bk.at) r.bk = xp.bk; lastMe = r.me.id; D.by = {}; D.recs.forEach(function (x) { D.by[x.m + '|' + x.i] = x; }); D.item = {}; var dup = {}; D.items.forEach(function (x) { D.item[x.id] = x; dup[x.nm] = (dup[x.nm] || 0) + 1; });
     D.items.forEach(function (x) { x.lb = x.nm.replace(/\.{4,}/, '') + (dup[x.nm] > 1 ? ' (' + (/^S1-WW/.test(x.id) ? x.ds : x.cat) + ')' : ''); }); // ชื่อใน V7 ซ้ำกันได้ จึงบอกหมวดกำกับในรายการรวม
     D.na = {}; D.iy.forEach(function (x) { D.na[x.i] = x; }); D.fby = {}; D.fuel.forEach(function (x) { D.fby[x.m + '|' + x.c] = x; });
     Object.keys(sel).forEach(function (k) { if (k[0] !== 'n' && !(D.by[k] && D.by[k].rev === sel[k])) delete sel[k]; }); // ติ๊กไว้แล้วมีคนแก้ค่า ต้องดูและติ๊กใหม่
@@ -114,7 +114,7 @@ function draw() {
   var A = $('app');
   if (!token || !D || step === 3) { A.innerHTML = token && step !== 3 && failed ? '<div class="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-center"><p>เข้าระบบแล้ว แต่ยังโหลดข้อมูลไม่ได้</p><button class="btn" data-act="retry" data-busy>ลองใหม่</button><button class="btn3" data-act="logout">ออกจากระบบ</button></div>' : token && step !== 3 ? '<div class="flex min-h-screen items-center justify-center gap-3 text-green-900"><span class="spin"></span>กำลังโหลดข้อมูล</div>' : loginView(); var f = $(['', 'em', 'cd', 'p1', dev() ? 'pn' : 'em'][step]); if (f) f.focus(); paintBusy(); return; }
   var P = [['home', 'ภาพรวมข้อมูล'], ['entry', 'บันทึกรายเดือน'], ['fuel', 'น้ำมัน'], ['na', 'รายการที่ใช้ในปีนี้'], ['result', 'ผลคำนวณ'], ['ef', 'ค่า EF']], pend = can(['ADMIN']) ? reviewList().length : 0, naP = D.iy.filter(function (x) { return x.st === 'PROPOSED'; }).length;
-  if (can(['ADMIN'])) P.splice(3, 0, ['review', 'ตรวจสอบข้อมูล', pend]); if (editor() && D.imp) P.splice(P.length - 2, 0, ['import', 'นำเข้า Excel']); if (can(['ADMIN'])) P.push(['users', 'ผู้ใช้'], ['settings', 'ตั้งค่า'], ['audit', 'ประวัติการแก้ไข']);
+  if (can(['ADMIN'])) P.splice(3, 0, ['review', 'ตรวจสอบข้อมูล', pend]); if (editor() && D.imp) P.splice(P.length - 2, 0, ['import', 'นำเข้า Excel']); if (D.xp) P.splice(P.length - 2, 0, ['export', 'บันทึกเป็น Excel']); if (can(['ADMIN'])) P.push(['users', 'ผู้ใช้'], ['settings', 'ตั้งค่า'], ['audit', 'ประวัติการแก้ไข']);
   P.forEach(function (x) { if (x[0] === 'na' && can(['ADMIN'])) x[2] = naP; }); if (!P.some(function (x) { return x[0] === page; })) page = 'home';
   A.innerHTML = '<div class="md:flex">' +
     '<header class="sticky top-0 z-30 flex items-center gap-3 bg-green-800 px-3 py-2 text-white md:hidden"><button class="rounded-lg px-3 py-2 text-xl" data-act="menu" aria-label="เปิดเมนู" aria-expanded="' + menu + '">☰</button><b class="truncate">Carbon Footprint</b></header>' +
@@ -127,8 +127,9 @@ function draw() {
   if (focusItem) { var el = $('f-' + focusItem); focusItem = null; if (el) { el.focus(); if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); } }
 }
 function head(P) {
-  var t = P.filter(function (x) { return x[0] === page; })[0][1], noYear = ['users', 'settings', 'audit', 'ef', 'import'].indexOf(page) >= 0;
+  var t = P.filter(function (x) { return x[0] === page; })[0][1], noYear = ['users', 'settings', 'audit', 'ef', 'import', 'export'].indexOf(page) >= 0;
   return '<div class="mb-4 flex flex-wrap items-center justify-between gap-3"><h1>' + t + '</h1><div class="flex items-center gap-2"><span id="busy" class="spin hidden text-green-800" aria-label="กำลังทำงาน"></span><button class="btn3 whitespace-nowrap" data-act="refresh" data-busy title="ดึงข้อมูลล่าสุด อยู่หน้าเดิม">↻ รีเฟรช</button>' + (noYear ? '' : '<label for="fy" class="whitespace-nowrap text-slate-600">ปีงบประมาณ</label><select id="fy" class="w-28" data-ch="fy">' + D.years.map(function (y) { return '<option' + (y.fy === D.fy ? ' selected' : '') + '>' + y.fy + '</option>'; }).join('') + '</select>') + '</div></div>' +
+    (needBackup() && page !== 'export' ? '<div class="note mb-4 flex flex-wrap items-center justify-between gap-2"><span>เดือน' + mLong(D.bk.m) + ' ยังไม่ได้สำรองข้อมูลเป็นไฟล์ Excel</span><button class="btn" data-act="xpGo" data-fy="' + D.bk.fy + '" data-busy>บันทึก Excel</button></div>' : '') +
     (!noYear && D.fy < 2570 ? '<div class="info mb-4">ปีงบ ' + D.fy + ' เป็นข้อมูลย้อนหลัง' + (!D.imp ? ' ดูได้อย่างเดียว' : (editor() ? ' นำเข้าจาก Excel หรือกรอกเองได้' : '') + ' ค่าที่ Admin ตรวจแล้วเท่านั้นจึงนับในผลคำนวณ' + (histWait() ? ' ตอนนี้รอตรวจ ' + histWait() + ' ค่า' : '')) + '</div>' : '');
 }
 function loginView() {
@@ -393,6 +394,33 @@ function impSave() {
 }
 
 /* ---------- Admin ---------- */
+/* ---------- บันทึกเป็น Excel ---------- */
+/** เตือน ENV ตั้งแต่วันที่ 1 ของเดือน จนมีคนบันทึกไฟล์ของเดือนนั้น (หลังบ้านเป็นผู้จำ) */
+function needBackup() { return !!(D.xp && D.bk && D.bk.any && !D.bk.at && can(['ENV'])); }
+function unsaved() { return Object.keys(draft).length + Object.keys(fdraft).length; }
+VIEW.export = function () {
+  var fy = xp.fy || D.bk.fy, b = D.bk;
+  return '<section class="card mb-4 space-y-4"><div class="flex flex-wrap items-end gap-3"><div><label class="lb" for="xfy">ปีงบประมาณ</label><select id="xfy" class="w-32" data-ch="xfy">' + D.years.map(function (y) { return '<option' + (y.fy === fy ? ' selected' : '') + '>' + y.fy + '</option>'; }).join('') + '</select></div><button class="btn" data-act="xpGo" data-fy="' + fy + '" data-busy>บันทึกเป็น Excel</button></div>' +
+    (unsaved() ? '<div class="note">มี ' + unsaved() + ' รายการที่กรอกค้างไว้ ยังไม่ได้บันทึกลงระบบ จึงไม่อยู่ในไฟล์</div>' : '') + (xp.msg ? '<div class="info" role="status">' + esc(xp.msg) + '</div>' : '') +
+    '<ul class="list-disc space-y-1 pl-5"><li>แบบ V7 เดิม พร้อมสูตร ครอบ 3 ปีปฏิทินถึงปีงบที่เลือก</li><li>สรุปปีงบ สถานะรายเดือน และน้ำมันรายคัน อยู่ในชีตแรก ๆ</li><li>ช่องที่ยังไม่บันทึกเว้นว่าง ค่าที่ยังไม่ตรวจมีบอกในชีต "ยังไม่ผ่านการตรวจ"</li></ul></section>' +
+    '<p class="text-slate-600">' + (b.at ? 'สำรองของเดือน' + mLong(b.m) + ' แล้ว โดย ' + esc(D.names[b.by] || '') + ' เมื่อ ' + dt(b.at) : 'เดือน' + mLong(b.m) + ' ยังไม่ได้สำรองข้อมูล ปีงบ ' + b.fy) + '</p>';
+};
+function template() { // แม่แบบเปล่าอยู่คู่กับหน้าเว็บ
+  if (tplBuf) return Promise.resolve(tplBuf); if (window.CARBON_TPL) return Promise.resolve(tplBuf = Uint8Array.from(atob(window.CARBON_TPL), function (c) { return c.charCodeAt(0); }));
+  return fetch('v7-template.xlsx?v=' + WEB).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(function (b) { return tplBuf = new Uint8Array(b); }).catch(function () { throw { code: 'NET', msg: 'โหลดแม่แบบ Excel ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่' }; });
+}
+function download(blob, nm) { var a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = nm; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000); }
+function xpGo(fy) {
+  xp.fy = fy; xp.msg = ''; busy++; paintBusy(); var ver = D.ver, me = D.me.id, out, mon, same = function () { return D && D.me.id === me; };
+  return Promise.all([template(), call({ a: 'exportData', fy: fy }, true)]).then(function (q) { mon = q[1].bm; if (!same()) throw { quiet: 1 }; return window.CARBON_OUT.build(q[0], q[1], D.items, { mShort: mShort, dt: dt, ver: WEB, back: ver, fnm: FNAME }); }).then(function (r) {
+    if (!same()) throw { quiet: 1 }; out = r; download(r.blob, r.name); xp.msg = 'สร้างไฟล์ ' + r.name + ' แล้ว ' + fmt(r.n) + ' ค่า' + (r.wait ? ' ในนี้ยังไม่ผ่านการตรวจ ' + fmt(r.wait) + ' ค่า' : '') + ' ดูในโฟลเดอร์ดาวน์โหลด';
+    var must = editor() && fy === D.bk.fy && !D.bk.at; busy--; render(); // เบราว์เซอร์ในแอปแชตบางตัวไม่ดาวน์โหลดไฟล์ จึงถามก่อนนับว่าสำรองแล้ว
+    return (must ? ask('ได้ไฟล์แล้วใช่ไหม', '<p>ดูในโฟลเดอร์ดาวน์โหลดว่ามี <b class="break-all">' + esc(r.name) + '</b></p><p class="mt-2 text-slate-600">ถ้าไม่มีไฟล์ ให้เปิดหน้านี้ใน Chrome หรือ Safari แล้วลองใหม่</p>', 'ได้ไฟล์แล้ว', 'ยังไม่ได้') : Promise.resolve({})).finally(function () { busy++; });
+  }).then(function (y) {
+    if (!same()) throw { quiet: 1 }; if (!y) { xp.msg = 'ยังไม่นับว่าสำรองแล้ว ถ้าไม่ได้ไฟล์ ให้เปิดหน้านี้ใน Chrome หรือ Safari แล้วลองใหม่'; return; }
+    return call({ a: 'exportDone', fy: fy, m: mon }, true).then(function (z) { if (same()) D.bk = xp.bk = z.bk; }, function () { xp.msg += ' แต่ระบบยังไม่ได้จดว่าสำรองแล้ว แถบเตือนอาจยังขึ้น'; });
+  }).catch(function (e) { if (e && (e.code === 'AUTH' || e.quiet)) return; toast(e && e.msg || 'สร้างไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง', true); }).finally(function () { busy--; if (D) { render(); if (out && page !== 'export') toast(xp.msg); } });
+}
 function need(k, p, f) { if (aux[k]) return true; call(p).then(function (r) { aux[k] = f(r); render(); }).catch(function () { }); return false; }
 VIEW.users = function () {
   if (!need('users', { a: 'users' }, function (r) { return r.users; })) return '<span class="spin"></span>';
@@ -414,7 +442,7 @@ VIEW.audit = function () {
 
 /* ---------- เหตุการณ์ ---------- */
 /** เข้าระบบสำเร็จ: คนเดิมกลับมาหลังหมดเวลา ให้อยู่หน้าเดิม */
-function enter(r) { token = r.token; store('cf_t', token); D = null; if (r.me.id !== lastMe) { page = 'home'; month = null; aux = {}; photos = {}; sel = {}; imp = null; } }
+function enter(r) { token = r.token; store('cf_t', token); D = null; if (r.me.id !== lastMe) { page = 'home'; month = null; aux = {}; photos = {}; sel = {}; imp = null; xp = {}; } }
 function go() { step = 1; failed = false; render(); return load().catch(function (e) { if (token && !D) { failed = true; render(); } throw e; }); }
 /** ดึงข้อมูลล่าสุดโดยอยู่หน้าเดิม · ค่าที่พิมพ์ค้างไม่หาย แต่เตือนว่ายังไม่บันทึก */
 function refresh() {
@@ -433,7 +461,7 @@ function naDecide(list, yes, title) { return (yes ? Promise.resolve({ why: '' })
 var ON = {
   menu: function () { menu = !menu; render(); }, go: function (b) { page = b.dataset.p; menu = false; if (page === 'users' || page === 'audit') delete aux[page]; render(); window.scrollTo(0, 0); },
   month: function (b) { month = b.dataset.m; render(); }, tab: function (b) { tab = b.dataset.t; render(); }, jump: function (b) { var i = D.item[b.dataset.i]; onlyMissing = false; if (fromFuel(i.id, month)) page = 'fuel'; else { page = 'entry'; tab = i.sc; focusItem = i.id; } render(); },
-  refresh: function () { return refresh(); }, impKg: function () { return impKg(); }, impNew: function () { var k = imp && !imp.end ? Object.keys(imp.done || {}) : []; return (k.length || imp && imp.sent && !imp.end ? ask('เลือกไฟล์อื่น', '<p>' + (k.length ? 'ปีงบที่บันทึกแล้ว: ' + k.join(', ') + ' ส่วนที่เหลือยังไม่ได้บันทึก' : 'รอบที่ส่งไปอาจบันทึกแล้วบางส่วน เลือกไฟล์เดิมอีกครั้งจะเห็นว่าส่วนไหนตรงกันแล้ว') + '</p>', 'เลือกไฟล์อื่น') : Promise.resolve({})).then(function (y) { if (y) { imp = null; render(); } }); }, impShow: function (b) { imp.show = imp.show === b.dataset.m ? '' : b.dataset.m; render(); }, impSave: function () { return impSave(); },
+  refresh: function () { return refresh(); }, xpGo: function (b) { return xpGo(Number(b.dataset.fy)); }, impKg: function () { return impKg(); }, impNew: function () { var k = imp && !imp.end ? Object.keys(imp.done || {}) : []; return (k.length || imp && imp.sent && !imp.end ? ask('เลือกไฟล์อื่น', '<p>' + (k.length ? 'ปีงบที่บันทึกแล้ว: ' + k.join(', ') + ' ส่วนที่เหลือยังไม่ได้บันทึก' : 'รอบที่ส่งไปอาจบันทึกแล้วบางส่วน เลือกไฟล์เดิมอีกครั้งจะเห็นว่าส่วนไหนตรงกันแล้ว') + '</p>', 'เลือกไฟล์อื่น') : Promise.resolve({})).then(function (y) { if (y) { imp = null; render(); } }); }, impShow: function (b) { imp.show = imp.show === b.dataset.m ? '' : b.dataset.m; render(); }, impSave: function () { return impSave(); },
   impGo: function () { page = can(['ADMIN']) ? 'review' : 'home'; var fy = imp.first; imp = null; month = null; return load(fy).catch(function () { }); }, useMail: function () { step = 1; render(); }, usePin: function () { step = firstStep(); render(); }, retry: function () { return go(); },
   skipPin: function () { return go(); },
   forget: function () { var o = dev(); if (!o) { step = 1; return render(); } return ask('เลิกจำเครื่องนี้', '<p>ครั้งต่อไปต้องใช้รหัสทางอีเมล แล้วตั้ง PIN ใหม่</p>', 'เลิกจำ').then(function (y) { if (!y) return; lstore('cf_dev', null); if (!token) step = 1; render(); return call({ a: 'devForget', dev: o.t }, true).then(function () { toast('เลิกจำเครื่องนี้แล้ว'); }).catch(function () { toast('ลบออกจากเครื่องนี้แล้ว แต่ติดต่อระบบไม่ได้ ถ้าเครื่องหายหรือมีคนอื่นใช้ ให้แจ้ง Admin', true); }); }); },
@@ -471,7 +499,7 @@ document.addEventListener('input', function (e) {
 });
 document.addEventListener('change', function (e) {
   var t = e.target, k = t.dataset.ch; if (k === 'keep') keep = t.checked; if (!D) return;
-  if (k === 'xl') { if (t.files[0]) impOpen(t.files[0]); return; } if (k === 'impc') { if (t.value) imp.choice[t.dataset.k] = t.value; else delete imp.choice[t.dataset.k]; render(); impKg(); return; } if (k === 'impm') { imp.off[t.dataset.m] = !t.checked; return render(); } if (k === 'impr') { imp.rep[t.dataset.m] = t.checked; return render(); }
+  if (k === 'xfy') { xp.fy = Number(t.value); xp.msg = ''; render(); return; } if (k === 'xl') { if (t.files[0]) impOpen(t.files[0]); return; } if (k === 'impc') { if (t.value) imp.choice[t.dataset.k] = t.value; else delete imp.choice[t.dataset.k]; render(); impKg(); return; } if (k === 'impm') { imp.off[t.dataset.m] = !t.checked; return render(); } if (k === 'impr') { imp.rep[t.dataset.m] = t.checked; return render(); }
   if (t.dataset.in === 'tx') { setDraft(t.dataset.i, month, 'tx', t.value); touch(t.dataset.i); } if (t.dataset.in === 'na') { setDraft(t.dataset.i, month, 'na', t.checked); if (t.checked) { var f = $('f-' + t.dataset.i); if (f) f.value = ''; } touch(t.dataset.i); }
   if (t.dataset.fu === 'nu') { setF(t.dataset.c, month, 'nu', t.checked); if (t.checked) $('c-' + t.dataset.c).value = ''; ftouch(t.dataset.c); }
   if (k === 'fy') load(Number(t.value)).catch(function () { if (D) render(); }); if (k === 'only') { onlyMissing = t.checked; render(); } if (k === 'sel') { if (t.checked && D.by[t.dataset.k]) sel[t.dataset.k] = D.by[t.dataset.k].rev; else delete sel[t.dataset.k]; render(); } if (k === 'nas') sel['n' + t.dataset.i] = t.checked;
