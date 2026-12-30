@@ -4,7 +4,7 @@
  * ไม่มีอีเมล รหัสชีต หรือค่าลับในไฟล์นี้: ค่าลับสร้างเองและเก็บใน Script Properties
  * ทุกคำสั่งตรวจ token และบทบาทจากชีต Users ใหม่ทุกครั้ง ไม่เชื่อบทบาทที่หน้าเว็บส่งมา
  */
-var VER = '0.2.2';
+var VER = '0.2.3';
 var TZ = 'Asia/Bangkok';
 
 /* ---------- โครงตาราง ---------- */
@@ -154,6 +154,28 @@ function code6_() { // เลขสุ่มจาก UUID (ตัวสุ่�
 }
 /** รอให้ทุกกรณีใช้เวลาใกล้กัน จะได้เดาจากความเร็วไม่ได้ว่าอีเมลไหนมีสิทธิ์ */
 function pad_(t0) { var w = OTP_WAIT_MS + Math.floor(Math.random() * 400) - (Date.now() - t0); if (w > 0) Utilities.sleep(w); }
+/* ---------- ส่งเมลในชื่อ noreply ----------
+ * ชื่อผู้ส่งอยู่ในชีต Settings แถว MAIL_FROM (ไม่เขียนในโค้ด) ต้องเป็น "Send mail as" ของบัญชีที่รันสคริปต์
+ * ใช้ Gmail API สิทธิ์ gmail.send: ส่งได้อย่างเดียว อ่านกล่องเมลไม่ได้
+ * ชื่อนั้นใช้ไม่ได้ Gmail จะส่งจากบัญชีเจ้าของเอง · ส่งผ่าน API ไม่ได้ → ส่งจากบัญชีเจ้าของด้วย MailApp คนจะได้ไม่เข้าระบบไม่ได้ */
+var MAIL_NAME = 'คาร์บอนฟุตพริ้นท์ รพ.ร้องกวาง (ไม่ต้องตอบกลับ)';
+function mailFrom_() { var r = read_('Settings').filter(function (x) { return x.Key === 'MAIL_FROM'; })[0]; try { return r && r.Value ? mail_(r.Value) : ''; } catch (e) { return ''; } }
+function b64_(s) { return Utilities.base64Encode(s, Utilities.Charset.UTF_8); }
+/** หัวเมลภาษาไทย: แบ่งเป็นท่อนสั้น ๆ ตามมาตรฐาน (ไม่เกิน 75 ตัวต่อท่อน) */
+function mimeWord_(s) { var a = []; for (var i = 0; i < s.length; i += 14) a.push('=?UTF-8?B?' + b64_(s.slice(i, i + 14)) + '?='); return a.join('\r\n '); }
+function mimeRaw_(from, m) {
+  return Utilities.base64EncodeWebSafe(['From: ' + mimeWord_(MAIL_NAME) + ' <' + from + '>', 'To: ' + mail_(m.to), 'Subject: ' + mimeWord_(m.subject), 'Auto-Submitted: auto-generated', 'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64_(m.body).replace(/(.{76})/g, '$1\r\n')].join('\r\n'), Utilities.Charset.UTF_8);
+}
+function sendMail_(m) {
+  try { var f = mailFrom_(); if (f) { Gmail.Users.Messages.send({ raw: mimeRaw_(f, m) }, 'me'); return 'noreply'; } } catch (e) { console.warn('ส่งในชื่อ noreply ไม่ได้ ส่งจากบัญชีเดิมแทน: ' + e.message); }
+  MailApp.sendEmail({ to: m.to, name: MAIL_NAME, subject: m.subject, body: m.body }); return 'owner';
+}
+/** เจ้าของสคริปต์กด Run หลังวางโค้ด: อนุญาตสิทธิ์ แล้วส่งเมลทดสอบหาตัวเอง */
+function mailTest() {
+  var via = sendMail_({ to: Session.getEffectiveUser().getEmail(), subject: 'ทดสอบเมล noreply ระบบคาร์บอนฟุตพริ้นท์', body: 'ถ้าผู้ส่งของเมลนี้เป็น noreply แปลว่าระบบส่งรหัสในชื่อใหม่ได้แล้ว' });
+  console.log(via === 'noreply' ? 'ส่งแล้ว ดูชื่อผู้ส่งในเมล' : 'ยังส่งในชื่อ noreply ไม่ได้ ส่งจากบัญชีเดิมแทน');
+}
 /** นับรหัสที่ส่งต่อวันใน Script Properties (cache หายได้) · ต้องเรียกขณะถือคิว */
 function otpQuota_(e) {
   var d = today_(), o = {}, k = hmac_('day|' + e).slice(0, 12); try { o = JSON.parse(props_().getProperty('OTP_DAY') || '{}'); } catch (x) { }
@@ -174,7 +196,7 @@ function otpSend_(p) {
         C.put('O:' + hmac_('otp|' + e + '|' + q), JSON.stringify({ h: hmac_('code|' + e + '|' + q + '|' + c), exp: t + OTP_MS, n: 0 }), OTP_MS / 1000);
         return c;
       });
-      if (code) MailApp.sendEmail({ to: e, name: 'ระบบคาร์บอนฟุตพริ้นท์ รพ.ร้องกวาง', subject: 'รหัสเข้าระบบคาร์บอนฟุตพริ้นท์ (อ้างอิง ' + ref + ')',
+      if (code) sendMail_({ to: e, subject: 'รหัสเข้าระบบคาร์บอนฟุตพริ้นท์ (อ้างอิง ' + ref + ')',
         body: 'รหัสเข้าระบบของคุณคือ ' + code + '\nอ้างอิง ' + ref + ' (ต้องตรงกับที่แสดงบนหน้าเข้าระบบ)\n\nใช้ได้ภายใน 5 นาที และใช้ได้ครั้งเดียว\nถ้าไม่ได้ขอรหัสนี้ ไม่ต้องทำอะไร และอย่าส่งรหัสให้ใคร' });
     }
   } catch (x) { if (x.code === 'SETUP') throw x; console.error('otp: ' + (x.stack || x)); } // ไม่บอกคนนอกว่าส่งไม่สำเร็จ ผู้ดูแลเห็นใน log
