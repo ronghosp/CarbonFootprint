@@ -1,2 +1,2 @@
-// ตั้งค่าหลังบ้าน: ใส่ลิงก์ Web app ของ Apps Script ตอนติดตั้งเท่านั้น (ดูคู่มือติดตั้ง ซึ่งแยกไว้นอก GitHub)
-window.CARBON_API = 'PASTE_WEB_APP_URL_HERE';
+// ที่อยู่หลังบ้าน (ไม่ใช่รหัสลับ): ดูหรือแก้ข้อมูลต้องเข้าสู่ระบบก่อนเสมอ
+window.CARBON_API = 'https://script.google.com/macros/s/AKfycbwbRh1xahYQlkq9plwzhi4Ar__3C_lbfvLgoGQRjRrj3RIgVZbZv8jduWFq7RKZakw6Ew/exec';
